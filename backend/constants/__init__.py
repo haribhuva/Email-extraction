@@ -1,10 +1,18 @@
 from dotenv import load_dotenv
 import os
 from datetime import date
+from from_root import from_root
+
+import re
 
 load_dotenv()
 
 GOOGLE_SPREAD_SHEET_ID = os.getenv("GOOGLE_SPREAD_SHEET_ID")
+# Extract spreadsheet key if a full URL was provided instead of just the ID
+if GOOGLE_SPREAD_SHEET_ID and "docs.google.com" in GOOGLE_SPREAD_SHEET_ID:
+    match = re.search(r'/spreadsheets/d/([a-zA-Z0-9-_]+)', GOOGLE_SPREAD_SHEET_ID)
+    if match:
+        GOOGLE_SPREAD_SHEET_ID = match.group(1)
 SHEET_NAME = os.getenv("SHEET_NAME")
 EMAIL_ACCOUNT = os.getenv("EMAIL_ACCOUNT")
 
@@ -22,4 +30,31 @@ SHEETS_SCOPES = [
 TOKEN_FILE_NAME = 'token.json'
 SHEET_TOKEN_FILE_NAME = 'sheet_token.json'
 EMAIL_CREDS_FILE_NAME = 'Gmail_API.json'
-SHEET_CREDS_FILE_NAME = 'Gmail_API.json'
+SHEET_CREDS_FILE_NAME = 'google_sheet_api.json'
+
+
+PIPELINE_NAME = "email_extraction_pipeline"
+ARTIFACT_DIR = os.path.join(from_root(), 'artifacts')
+
+# Client Establishment constants
+CLIENT_ESTABLISHMENT_DIR_NAME: str = "client_establishment"
+CLIENT_ESTABLISHMENT_REPORT_FILE_NAME: str = "client_report.yaml"
+
+# Data Ingestion constants
+DATA_INGESTION_DIR_NAME: str = "data_ingestion"
+DATA_INGESTION_FILE_NAME: str = "raw_emails.json"
+
+# Data Transformation constants
+DATA_TRANSFORMATION_DIR_NAME: str = "data_transformation"
+DATA_TRANSFORMATION_FILE_NAME: str = "processed_emails.json"
+
+# Data Validation constants
+DATA_VALIDATION_DIR_NAME: str = "data_validation"
+DATA_VALIDATION_REPORT_FILE_NAME: str = "validation_report.yaml"
+SCHEMA_FILE_PATH: str = os.path.join(from_root(), "backend", "yamls", "schema.yaml")
+
+# Data Exporter constants
+DATA_EXPORTER_DIR_NAME: str = "data_exporter"
+DATA_EXPORTER_REPORT_FILE_NAME: str = "export_report.yaml"
+WORKSHEET_NAME: str = "Email_data"
+CLEAR_EXISTING_SHEET_DATA: bool = False

@@ -1,5 +1,7 @@
 import os
 import sys
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+
 from logger import logging
 from exception import MyException
 import gspread
@@ -47,7 +49,7 @@ class GoogleSheetClient:
             logging.info("Authorizing the gspread client...")
             client = gspread.authorize(creds)
             logging.info("Google Sheets Client successfully authenticated.")
-            return client
+            return client, creds
 
         except FileNotFoundError as e:
             raise MyException(f"Google Sheets Credentials file not found: {e}", sys)

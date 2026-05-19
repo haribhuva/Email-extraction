@@ -220,3 +220,7 @@ __marimo__/
 # credentials
 credentials/
 backend/credentials/
+
+# Artifacts
+Email-extraction/artifacts
+artifacts/

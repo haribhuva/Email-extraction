@@ -1,0 +1,110 @@
+================================================================================
+PRESENTATION SLIDES CONTENT: Email Extraction & Sheets Integration
+================================================================================
+
+SLIDE 1: TITLE SLIDE
+--------------------------------------------------------------------------------
+Headline: Automated Email Extraction & Google Sheets Pipeline
+Sub-headline: A Scalable, Secure, and Enterprise-Ready Architecture
+Speaker: (Your Name)
+
+
+SLIDE 1.5: PROBLEM STATEMENT & PROPOSED SOLUTION
+--------------------------------------------------------------------------------
+Headline: The Challenge & Our Approach
+Bullet Points:
+[The Problem]
+- Manual extraction of data from incoming emails is slow, error-prone, and unscalable.
+- Existing integrations often suffer from brittle code, security vulnerabilities (hardcoded passwords), and frequent session timeouts.
+[The Solution]
+- An automated, zero-touch extraction pipeline.
+- Securely reads targeted emails via IMAP, parses the critical data, and pushes it directly into a dynamic Google Sheet for reporting.
+- Built using enterprise MLOps architecture to guarantee fault tolerance, security, and traceability.
+
+[Speaker Notes]:
+"The core problem we are solving is the manual bottleneck of processing incoming email data. Doing this by hand is not scalable. Our solution is a fully automated pipeline that intercepts specific emails, extracts the required attributes, and logs them instantly into Google Sheets. More importantly, we built this using enterprise-grade architecture so it is secure, doesn't require constant password resets, and proves its reliability at every step."
+
+
+SLIDE 2: ARCHITECTURE OVERVIEW 
+--------------------------------------------------------------------------------
+Headline: Component-Based Architecture (MLOps Style)
+Bullet Points:
+- Moved away from a single monolithic script to a highly modular structure.
+- Divided into logical layers: Constants, Entities, Configurations, and Components.
+- Generates "Artifacts" at each stage.
+- Benefits: Enhanced scalability, simplified debugging, and easy collaborative development.
+
+[Speaker Notes]: 
+"Instead of writing thousands of lines in one Python file, I used a component-based pipeline. This means if Google changes their API, we only edit one small file. It also generates artifacts, so if the code fails, we know exactly which stage crashed immediately."
+
+
+SLIDE 3: SECURITY & SECRETS MANAGEMENT
+--------------------------------------------------------------------------------
+Headline: Securing the Application
+Bullet Points:
+- Zero hardcoded credentials in the source code.
+- Utilizes `.env` files for environment variables (Sheet IDs, Emails).
+- Dedicated `credentials/` folder for Google Cloud API keys.
+- Fully protected via `.gitignore` to prevent leaks.
+
+[Speaker Notes]:
+"Security was a priority. Hardcoding emails or passwords is a major vulnerability. By using a dotenv file, we can deploy this script to any cloud server (like AWS or GCP) simply by setting environment variables on the server. Nothing sensitive ever touches GitHub."
+
+
+SLIDE 4: AUTHENTICATION FLOW
+--------------------------------------------------------------------------------
+Headline: Enterprise OAuth 2.0 Integration
+Bullet Points:
+- Google "Less Secure Apps" (Basic Passwords) is deprecated.
+- Implemented OAuth 2.0 `InstalledAppFlow` for both IMAP and Google Sheets.
+- Using `port=0` for dynamic Operating System port allocation.
+
+[Speaker Notes]:
+"We are using OAuth2 because standard passwords for fetching emails are no longer supported by Google. A key technical feature I implemented is 'port=0'. Normally, OAuth requests use a fixed port like 8080, but corporate firewalls often block this. Setting port=0 forces the OS to automatically find an open port, preventing crashes."
+
+
+SLIDE 5: SESSION MANAGEMENT (TOKEN CACHING)
+--------------------------------------------------------------------------------
+Headline: Automating User Sessions
+Bullet Points:
+- Google Access Tokens expire every 60 minutes.
+- Script automatically caches `token.json` locally.
+- Utilizes Google's 'Refresh Tokens' to silently renew access in the background.
+
+[Speaker Notes]:
+"Because OAuth tokens expire every hour, without caching, the script would force open a web browser asking for permission every single time it runs. I set up token serialization so the script securely saves the session and silently refreshes it in the background. Zero human intervention required after the first run."
+
+
+SLIDE 6: CONFIGURATIONS & ENTITIES
+--------------------------------------------------------------------------------
+Headline: Type Safety and Integrity
+Bullet Points:
+- Using Python `@dataclass` for system configurations.
+- Separates static constants (URLs) from dynamic states (Timestamps, Folder Paths).
+- Prevents accidental data mutation during runtime.
+
+[Speaker Notes]:
+"I used Python dataclasses instead of standard Python dictionaries to pass settings around. This guarantees that our data structures are immutable and type-safe, preventing obscure bugs caused by variables unexpectedly changing mid-execution."
+
+
+SLIDE 7: TRACEABILITY & AUDIT TRAILS
+--------------------------------------------------------------------------------
+Headline: Artifact Generation & Logging
+Bullet Points:
+- Every pipeline component generates a localized output (Artifact).
+- Example: `client_report.yaml` written after checking connections.
+- Enables "Fail Fast, Fail Cheap" methodology.
+
+[Speaker Notes]:
+"In production, scrapers run invisibly on cloud servers. We generate YAML reports at each step. This way, if step 4 crashes, we can check the step 1, 2, and 3 YAML artifacts to guarantee what parts succeeded. Also, checking connection health first ensures we fail fast before wasting computing resources on data processing."
+
+
+SLIDE 8: FAQ / ANTICIPATED QUESTIONS
+--------------------------------------------------------------------------------
+Headline: Technical Justifications
+Bullet Points:
+- Why IMAP over Gmail API? -> Platform Agnostic (Easily swap to Outlook or Yahoo).
+- Why a dedicated Connection Component? -> Validates prerequisites before launching heavy memory tasks.
+
+[Speaker Notes]:
+"If asked why I used IMAP instead of just the native Gmail API for reading emails: IMAP is a universal protocol. If the business switches to Microsoft Outlook tomorrow, we don't have to rewrite the extraction code; we just change the server address."

@@ -43,6 +43,7 @@ def configure_logger() -> logging.Logger:
     for lib in [
         "tensorflow", "h5py", "pydot", "matplotlib", "PIL",
         "absl", "urllib3", "google", "mlflow", "werkzeug", "git",
+        "requests_oauthlib", "google_auth_oauthlib"
     ]:
         logging.getLogger(lib).setLevel(logging.WARNING)
 

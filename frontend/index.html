@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Email Extraction Pipeline</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="background-orbs">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+    </div>
+
+    <div class="container glass-panel">
+        <header>
+            <div class="icon-wrapper">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M22 6C22 4.9 21.1 4 20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6ZM20 6L12 11L4 6H20ZM20 18H4V8L12 13L20 8V18Z" fill="currentColor"/>
+                </svg>
+            </div>
+            <h1>Email Extraction Pipeline</h1>
+            <p>Automated extraction & synchronization to Google Sheets.</p>
+        </header>
+
+        <div class="status-panel">
+            <div class="status-indicator">
+                <div id="status-dot" class="dot idle"></div>
+                <span id="status-text">System Idle</span>
+            </div>
+            <button id="run-btn" class="primary-btn">
+                <span class="btn-text">Start Extraction</span>
+                <span class="loader hidden"></span>
+            </button>
+            <button id="run-half-btn" class="primary-btn half-btn">
+                <span class="btn-text">Re-Transform &amp; Sync</span>
+                <span class="loader hidden"></span>
+            </button>
+        </div>
+
+        <div id="message-board" class="message-board hidden">
+            <p id="message-text"></p>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
