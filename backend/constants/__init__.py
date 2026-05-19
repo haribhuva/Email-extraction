@@ -58,3 +58,8 @@ DATA_EXPORTER_DIR_NAME: str = "data_exporter"
 DATA_EXPORTER_REPORT_FILE_NAME: str = "export_report.yaml"
 WORKSHEET_NAME: str = "Email_data"
 CLEAR_EXISTING_SHEET_DATA: bool = False
+
+FOLDER_PATHS_FOR_HALF_PIPELINE: list[str] = [
+    os.path.join(from_root(), "artifacts", "18_05_2026_17_02_16"),
+    os.path.join(from_root(), "artifacts", "19_05_2026_13_38_53")
+]

@@ -13,11 +13,10 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from backend.pipeline.training_pipeline import TrainingPipeline
-from backend.logger import logging
+from pipeline.training_pipeline import TrainingPipeline
+from logger import logging
 
-# Import HalfPipeline from root main.py
-sys.path.insert(0, root_dir)
+# Import HalfPipeline from backend/main.py
 from main import HalfPipeline
 
 logger = logging.getLogger("api")
