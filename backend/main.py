@@ -10,12 +10,10 @@ sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
 from logger import logging
 from components.client_establishment import ClientEstablishmentComponent
-from entity.config_entity import ClientEstablishmentConfig, DataIngestionConfig, DataTransformationConfig, DataValidationConfig, DataExporterConfig
+from entity.config_entity import ClientEstablishmentConfig, DataIngestionConfig, DataTransformationConfig
 from components.data_transformation import DataTransformationComponent
-from components.data_validation import DataValidationComponent
-from components.data_exporter import DataExporterComponent
 from entity.artifact_entity import DataIngestionArtifact
-from constants import FOLDER_PATHS_FOR_HALF_PIPELINE, DATA_INGESTION_DIR_NAME, DATA_INGESTION_FILE_NAME
+from constants import FOLDER_PATHS_FOR_HALF_PIPELINE, DATA_INGESTION_DIR_NAME, DATA_INGESTION_SHEET_NAME
 
 load_dotenv()
 
@@ -26,14 +24,12 @@ class HalfPipeline:
         self.client_config = ClientEstablishmentConfig()
         self.data_ingestion_config = DataIngestionConfig()
         self.data_transformation_config = DataTransformationConfig()
-        self.data_validation_config = DataValidationConfig()
-        self.data_exporter_config = DataExporterConfig()
 
     def merge_ingestion_data(self):
         # We merge the multiple given folders into the current pipeline's ingestion path
         # Uses from_root() so it always points exactly to D:\Email-extraction\artifacts
         folders_to_process = [
-            os.path.join(folder, DATA_INGESTION_DIR_NAME, DATA_INGESTION_FILE_NAME) 
+            os.path.join(folder, DATA_INGESTION_DIR_NAME, DATA_INGESTION_SHEET_NAME) 
             for folder in FOLDER_PATHS_FOR_HALF_PIPELINE
         ]
         all_emails = []
@@ -74,26 +70,10 @@ class HalfPipeline:
             
             # Step 3: Data Transformation
             logger.info(">>> Step 3: Data Transformation")
-            data_transformation_comp = DataTransformationComponent(self.data_transformation_config, data_ingestion_artifact)
+            data_transformation_comp = DataTransformationComponent(self.data_transformation_config, data_ingestion_artifact, client_artifact)
             data_transformation_artifact = data_transformation_comp.initiate_data_transformation()
             
-            # Step 4: Data Validation
-            logger.info(">>> Step 4: Data Validation")
-            data_validation_comp = DataValidationComponent(self.data_validation_config, data_transformation_artifact)
-            data_validation_artifact = data_validation_comp.initiate_data_validation()
-            
-            # Step 5: Data Exporter
-            logger.info(">>> Step 5: Data Exporter")
-            data_exporter_comp = DataExporterComponent(
-                self.data_exporter_config, 
-                data_validation_artifact, 
-                data_transformation_artifact, 
-                client_artifact
-            )
-            data_exporter_artifact = data_exporter_comp.initiate_data_export()
-            
             logger.info("========== Half Pipeline Completed Successfully ==========")
-            logger.info(f"Final Data Successfully Exported. Report At: {data_exporter_artifact.export_report_file_path}")
 
         except Exception as e:
             logger.error(f"Pipeline failed: {e}", exc_info=True)

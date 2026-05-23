@@ -34,18 +34,16 @@ class DataExporterComponent:
             columns = schema.get("columns", [])
 
             # Read Processed JSON Data
-            data_file_path = self.transformation_artifact.processed_emails_file_path
-            logger.info(f"Reading validated data from: {data_file_path}")
-            with open(data_file_path, "r", encoding="utf-8") as f:
-                processed_data = json.load(f)
+            processed_data = self.transformation_artifact.processed_emails
+            logger.info(f"Reading validated data from transformation artifact memory")
 
             # Convert JSON array of dicts to 2D list
             logger.info("Converting JSON data to 2D array for Google Sheets...")
-            rows = [columns] # First row is the header
+            rows_to_append = []
             for record in processed_data:
                 # Ensure correct order and handle None -> ""
                 row = [str(record.get(col, "")) if record.get(col) is not None else "" for col in columns]
-                rows.append(row)
+                rows_to_append.append(row)
 
             # Connect to Google Sheets
             logger.info("Connecting to Google Sheets...")
@@ -62,11 +60,14 @@ class DataExporterComponent:
             if CLEAR_EXISTING_SHEET_DATA:
                 logger.info(f"Clearing existing data in worksheet '{WORKSHEET_NAME}'...")
                 worksheet.clear()
+                worksheet.update('A1', [columns])
 
-            logger.info(f"Uploading {len(rows)-1} rows of data to Google Sheets...")
-            # We use update instead of append_rows for massive bulk upload to start exactly at A1.
-            # Depending on gspread version, update supports (range, values)
-            worksheet.update('A1', rows)
+            if rows_to_append:
+                logger.info(f"Uploading {len(rows_to_append)} rows of data to Google Sheets...")
+                # We use append_rows to prevent overwriting existing data if not clearing 
+                worksheet.append_rows(rows_to_append)
+            else:
+                logger.info("No rows to upload.")
 
             logger.info("Data successfully uploaded to Google Sheets.")
 
@@ -76,7 +77,7 @@ class DataExporterComponent:
             report = {
                 "Data_Exporter_Status": {
                     "status": "Successful",
-                    "rows_exported": len(rows) - 1,
+                    "rows_exported": len(rows_to_append),
                     "cleared_existing": CLEAR_EXISTING_SHEET_DATA
                 }
             }

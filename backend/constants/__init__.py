@@ -27,7 +27,6 @@ SHEETS_SCOPES = [
 ]
 
 # File path constants
-TOKEN_FILE_NAME = 'token.json'
 SHEET_TOKEN_FILE_NAME = 'sheet_token.json'
 EMAIL_CREDS_FILE_NAME = 'Gmail_API.json'
 SHEET_CREDS_FILE_NAME = 'google_sheet_api.json'
@@ -36,22 +35,21 @@ SHEET_CREDS_FILE_NAME = 'google_sheet_api.json'
 PIPELINE_NAME = "email_extraction_pipeline"
 ARTIFACT_DIR = os.path.join(from_root(), 'artifacts')
 
-# Client Establishment constants
-CLIENT_ESTABLISHMENT_DIR_NAME: str = "client_establishment"
-CLIENT_ESTABLISHMENT_REPORT_FILE_NAME: str = "client_report.yaml"
-
 # Data Ingestion constants
-DATA_INGESTION_DIR_NAME: str = "data_ingestion"
-DATA_INGESTION_FILE_NAME: str = "raw_emails.json"
+DATA_INGESTION_DIR_NAME: str = SHEET_NAME
+DATA_INGESTION_SHEET_NAME: str = "raw_data"
 
 # Data Transformation constants
 DATA_TRANSFORMATION_DIR_NAME: str = "data_transformation"
 DATA_TRANSFORMATION_FILE_NAME: str = "processed_emails.json"
+DATA_TRANSFORMATION_SHEET_NAME: str = "clean_data_sheet"
 
 # Data Validation constants
 DATA_VALIDATION_DIR_NAME: str = "data_validation"
 DATA_VALIDATION_REPORT_FILE_NAME: str = "validation_report.yaml"
-SCHEMA_FILE_PATH: str = os.path.join(from_root(), "backend", "yamls", "schema.yaml")
+CLEAN_DATA_SCHEMA_FILE_PATH: str = os.path.join(from_root(), "backend", "yamls", "clean_data_schema.yaml")
+RAW_DATA_SCHEMA_FILE_PATH: str = os.path.join(from_root(), "backend", "yamls", "raw_data_schema.yaml")
+
 
 # Data Exporter constants
 DATA_EXPORTER_DIR_NAME: str = "data_exporter"

@@ -19,37 +19,37 @@ from constants import (
 class GoogleSheetClient:
     def __init__(self):
         self.base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.creds_dir = os.path.join(self.base_dir, 'credentials')
-        self.sheet_creds_path = os.path.join(self.creds_dir, SHEET_CREDS_FILE_NAME)
+        self.credentials_dir = os.path.join(self.base_dir, 'credentials')
+        self.sheet_credentials_path = os.path.join(self.credentials_dir, SHEET_CREDS_FILE_NAME)
 
     def get_client(self):
         """Authenticates and returns a Google Sheets client using OAuth2 credentials."""
-        if not os.path.exists(self.sheet_creds_path):
-            raise FileNotFoundError(f"Google Sheet credentials file not found at {self.sheet_creds_path}")
+        if not os.path.exists(self.sheet_credentials_path):
+            raise FileNotFoundError(f"Google Sheet credentials file not found at {self.sheet_credentials_path}")
 
-        creds = None
-        token_path = os.path.join(self.creds_dir, SHEET_TOKEN_FILE_NAME)
+        credentials = None
+        token_path = os.path.join(self.credentials_dir, SHEET_TOKEN_FILE_NAME)
         
         if os.path.exists(token_path):
-            creds = OAuth2Credentials.from_authorized_user_file(token_path, SHEETS_SCOPES)
+            credentials = OAuth2Credentials.from_authorized_user_file(token_path, SHEETS_SCOPES)
             
         try:
-            if not creds or not creds.valid:
-                if creds and creds.expired and creds.refresh_token:
+            if not credentials or not credentials.valid:
+                if credentials and credentials.expired and credentials.refresh_token:
                     logging.info("Refreshing Google Sheets access token...")
-                    creds.refresh(Request())
+                    credentials.refresh(Request())
                 else:
                     logging.info("Initiating local server for Google Sheets OAuth2 login...")
                     flow = InstalledAppFlow.from_client_secrets_file(
-                        self.sheet_creds_path, SHEETS_SCOPES)
-                    creds = flow.run_local_server(port=0)
+                        self.sheet_credentials_path, SHEETS_SCOPES)
+                    credentials = flow.run_local_server(port=0)
                 with open(token_path, 'w') as token:
-                    token.write(creds.to_json())
+                    token.write(credentials.to_json())
             
             logging.info("Authorizing the gspread client...")
-            client = gspread.authorize(creds)
+            client = gspread.authorize(credentials)
             logging.info("Google Sheets Client successfully authenticated.")
-            return client, creds
+            return client, credentials
 
         except FileNotFoundError as e:
             raise MyException(f"Google Sheets Credentials file not found: {e}", sys)

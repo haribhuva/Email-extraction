@@ -34,13 +34,7 @@ class DataValidationComponent:
             expected_columns = schema.get("columns", [])
 
             # Read processed data
-            data_file_path = self.transformation_artifact.processed_emails_file_path
-            if not os.path.exists(data_file_path):
-                raise FileNotFoundError(f"Processed emails file not found: {data_file_path}")
-
-            logger.info(f"Reading processed data from: {data_file_path}")
-            with open(data_file_path, "r", encoding="utf-8") as f:
-                processed_data = json.load(f)
+            processed_data = self.transformation_artifact.processed_emails
 
             validation_status = True
             error_message = ""

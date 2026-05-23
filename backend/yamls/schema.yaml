@@ -1,8 +1,0 @@
-columns:
-  - name
-  - company_name
-  - mail_id
-  - contact_number
-  - type
-  - time
-  - date

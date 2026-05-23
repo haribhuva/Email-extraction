@@ -1,0 +1,8 @@
+columns:
+  - id : string
+  - date: string
+  - from_header : string
+  - to_header : string
+  - subject : string
+  - type : string
+  - body : string

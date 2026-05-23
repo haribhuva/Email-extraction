@@ -9,11 +9,9 @@ sys.path.append(backend_dir)
 
 from backend.logger import logging
 from backend.components.client_establishment import ClientEstablishmentComponent
-from backend.entity.config_entity import ClientEstablishmentConfig, DataIngestionConfig, DataTransformationConfig, DataValidationConfig, DataExporterConfig
+from backend.entity.config_entity import ClientEstablishmentConfig, DataIngestionConfig, DataTransformationConfig
 from backend.components.data_ingestion import DataIngestionComponent
 from backend.components.data_transformation import DataTransformationComponent
-from backend.components.data_validation import DataValidationComponent
-from backend.components.data_exporter import DataExporterComponent
 
 load_dotenv()
 
@@ -24,8 +22,6 @@ class TrainingPipeline:
         self.client_config = ClientEstablishmentConfig()
         self.data_ingestion_config = DataIngestionConfig()
         self.data_transformation_config = DataTransformationConfig()
-        self.data_validation_config = DataValidationConfig()
-        self.data_exporter_config = DataExporterConfig()
 
     def run_pipeline(self):
         try:
@@ -45,26 +41,11 @@ class TrainingPipeline:
             
             # Step 3: Data Transformation
             logger.info(">>> Step 3: Data Transformation")
-            data_transformation_comp = DataTransformationComponent(self.data_transformation_config, data_ingestion_artifact)
+            # Note: We pass the client_artifact too because DataTransformation needs to talk to Google Sheets now
+            data_transformation_comp = DataTransformationComponent(self.data_transformation_config, data_ingestion_artifact, client_artifact)
             data_transformation_artifact = data_transformation_comp.initiate_data_transformation()
             
-            # Step 4: Data Validation
-            logger.info(">>> Step 4: Data Validation")
-            data_validation_comp = DataValidationComponent(self.data_validation_config, data_transformation_artifact)
-            data_validation_artifact = data_validation_comp.initiate_data_validation()
-            
-            # Step 5: Data Exporter
-            logger.info(">>> Step 5: Data Exporter")
-            data_exporter_comp = DataExporterComponent(
-                self.data_exporter_config, 
-                data_validation_artifact, 
-                data_transformation_artifact, 
-                client_artifact
-            )
-            data_exporter_artifact = data_exporter_comp.initiate_data_export()
-            
             logger.info("========== Training Pipeline Completed Successfully ==========")
-            logger.info(f"Final Data Successfully Exported. Report At: {data_exporter_artifact.export_report_file_path}")
 
         except Exception as e:
             logger.error(f"Pipeline failed: {e}", exc_info=True)
