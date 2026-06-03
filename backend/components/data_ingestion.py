@@ -3,9 +3,14 @@ import sys
 import json
 import yaml
 import email
+import io
+from PIL import Image
+import pytesseract
+if os.name == 'nt':
+    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from email.header import decode_header
-from backend.constants import GOOGLE_SPREAD_SHEET_ID, RAW_DATA_SCHEMA_FILE_PATH, DATA_INGESTION_SHEET_NAME
+from backend.constants import GOOGLE_SPREAD_SHEET_ID, RAW_DATA_SCHEMA_FILE_PATH, DATA_INGESTION_SHEET_NAME, CLEAR_EXISTING_SHEET_DATA
 from backend.logger import logging
 from backend.exception import MyException
 from backend.entity.config_entity import DataIngestionConfig
@@ -34,8 +39,9 @@ class DataIngestionComponent:
         return out
 
     def get_email_body(self, msg):
-        """Extract the email body, preferring plain text over HTML"""
+        """Extract the email body, preferring plain text over HTML, and process images via OCR."""
         body = ""
+        extracted_text_from_images = ""
         if msg.is_multipart():
             for part in msg.walk():
                 content_type = part.get_content_type()
@@ -46,12 +52,26 @@ class DataIngestionComponent:
                         body += part.get_payload(decode=True).decode(part.get_content_charset() or "utf-8", errors="ignore")
                     except Exception:
                         pass
+                
+                elif content_type in ["image/jpeg", "image/png", "image/jpg"]:
+                    try:
+                        image_bytes = part.get_payload(decode=True)
+                        if image_bytes:
+                            img = Image.open(io.BytesIO(image_bytes))
+                            text = pytesseract.image_to_string(img)
+                            if text and text.strip():
+                                extracted_text_from_images += f"\n--- Extracted from {content_type} attachment ---\n{text.strip()}\n"
+                    except Exception as e:
+                        logging.warning(f"Failed to perform OCR on image attachment: {e}")
         else:
             try:
                 body = msg.get_payload(decode=True).decode(msg.get_content_charset() or "utf-8", errors="ignore")
             except Exception:
                 pass
         
+        if extracted_text_from_images:
+            body += f"\n\n{extracted_text_from_images}"
+
         return body
     
     def process_folder(self, imap_conn, folder_name, email_type):
@@ -71,40 +91,40 @@ class DataIngestionComponent:
                 return []
     
             # Use UID search instead of sequence numbers
-            status, uid_data = imap_conn.uid("search", None, "ALL")
+            status, e_id_data = imap_conn.uid("search", None, "ALL")
     
             if status != "OK":
                 logging.warning(
                     f"UID search failed in {folder_name}. "
-                    f"Response: {uid_data}"
+                    f"Response: {e_id_data}"
                 )
                 return []
     
-            if not uid_data or not uid_data[0]:
+            if not e_id_data or not e_id_data[0]:
                 logging.info(f"No emails found in {folder_name}")
                 return []
     
-            uid_list = uid_data[0].split()
+            e_id_list = e_id_data[0].split()
     
-            total = len(uid_list)
+            total = len(e_id_list)
     
             logging.info(
                 f"Found {total} emails in {folder_name}"
             )
     
-            for index, uid in enumerate(uid_list, start=1):
+            for index, eid in enumerate(e_id_list, start=1):
             
                 try:
                     # Proper IMAP syntax
                     res, msg_data = imap_conn.uid(
                         "fetch",
-                        uid,
+                        eid,
                         "(BODY.PEEK[])"
                     )
     
                     if res != "OK":
                         logging.warning(
-                            f"Fetch failed for UID {uid!r}. "
+                            f"Fetch failed for UID {eid!r}. "
                             f"Response: {msg_data}"
                         )
                         continue
@@ -122,7 +142,7 @@ class DataIngestionComponent:
                         
                     if not raw_email_bytes:
                         logging.warning(
-                            f"No email body returned for UID {uid!r}"
+                            f"No email body returned for UID {eid!r}"
                         )
                         continue
                     
@@ -130,7 +150,7 @@ class DataIngestionComponent:
                         msg = email.message_from_bytes(raw_email_bytes)
                     except Exception:
                         logging.exception(
-                            f"Failed to parse raw email for UID {uid!r}"
+                            f"Failed to parse raw email for UID {eid!r}"
                         )
                         continue
                     
@@ -139,32 +159,38 @@ class DataIngestionComponent:
                         body = self.get_email_body(msg)
                     except Exception:
                         logging.exception(
-                            f"Body extraction failed for UID {uid!r}"
+                            f"Body extraction failed for UID {eid!r}"
                         )
                         body = ""
     
                     try:
                         email_record = {
-                            "id": uid.decode(errors="replace"),
-                            "date": msg.get("Date", ""),
-                            "from_header": self.decode_mime_words(
-                                msg.get("From", "")
-                                ),
-                            "from_header": self.decode_mime_words(
-                                msg.get("From", "")
-                                ),
+                            "id": eid.decode(errors="replace"),
                             "subject": self.decode_mime_words(
                                 msg.get("Subject", "")
                                 ),
-                            "folder_type": email_type,
+                            "from_header": self.decode_mime_words(
+                                msg.get("From", "")
+                                ),
+                            "to_header": self.decode_mime_words(
+                                msg.get("To","")
+                                ),
+                            "cc": self.decode_mime_words(
+                                msg.get("Cc", "")
+                                ),
+                            "bcc": self.decode_mime_words(
+                                msg.get("Bcc", "")
+                                ),
+                            "date": msg.get("Date", ""),
                             "body": body,
+                            "folder_type": email_type,
                         }
     
                         raw_emails.append(email_record)
     
                     except Exception:
                         logging.exception(
-                            f"Failed building email object for UID {uid!r}"
+                            f"Failed building email object for UID {eid!r}"
                         )
     
                     # Progress logging
@@ -176,7 +202,7 @@ class DataIngestionComponent:
     
                 except Exception:
                     logging.exception(
-                        f"Unexpected failure processing UID {uid!r}"
+                        f"Unexpected failure processing UID {eid!r}"
                     )
     
             logging.info(
@@ -193,8 +219,6 @@ class DataIngestionComponent:
             raise Exception(
                 f"Error processing folder {folder_name}: {e}"
             ) from e
-
-            return raw_emails
 
     def initiate_data_ingestion(self) -> DataIngestionArtifact:
         try:
@@ -233,18 +257,23 @@ class DataIngestionComponent:
             
             # create worksheet as raw data for ingested emails
             sheet_name = DATA_INGESTION_SHEET_NAME
-            existing_ids = set()
+            existing_keys = set()
             try:
                 raw_data_sheet = spreadsheet.worksheet(sheet_name)
-                logging.info(f"Worksheet '{sheet_name}' already exists. Fetching existing IDs.")
-                # Assumes 'id' is in the first column or at least exists
-                try:
-                    records = raw_data_sheet.get_all_records()
-                    for r in records:
-                        if 'id' in r:
-                            existing_ids.add(str(r['id']))
-                except Exception as e:
-                    logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
+                
+                if CLEAR_EXISTING_SHEET_DATA:
+                    logging.info(f"CLEAR_EXISTING_SHEET_DATA is True. Clearing worksheet '{sheet_name}'.")
+                    raw_data_sheet.clear()
+                    raw_data_sheet.update('A1', [columns])
+                else:
+                    logging.info(f"Worksheet '{sheet_name}' already exists. Fetching existing records to check for duplicates.")
+                    try:
+                        records = raw_data_sheet.get_all_records()
+                        for r in records:
+                            key = (str(r.get('date', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
+                            existing_keys.add(key)
+                    except Exception as e:
+                        logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
             except Exception:
                 logging.info(f"Worksheet '{sheet_name}' does not exist. It will be created.")
                 raw_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
@@ -256,8 +285,8 @@ class DataIngestionComponent:
     
             for record in all_emails:
                 try:
-                    val_id = str(record.get('id', ''))
-                    if val_id in existing_ids:
+                    key = (str(record.get('date', '')), str(record.get('from_header', '')), str(record.get('subject', '')))
+                    if key in existing_keys:
                         continue
                     
                     row = []
@@ -283,6 +312,15 @@ class DataIngestionComponent:
                 raw_data_sheet.append_rows(rows_to_append)
             else:
                 logging.info("No new emails to append.")
+
+            # Save data locally
+            local_dir = self.data_ingestion_config.data_ingestion_dir
+            os.makedirs(local_dir, exist_ok=True)
+            local_file_path = self.data_ingestion_config.data_ingestion_file_path + ".json"
+            
+            logging.info(f"Saving {len(ingested_emails)} records locally at {local_file_path}")
+            with open(local_file_path, "w") as f:
+                json.dump(ingested_emails, f, indent=4)
 
             data_ingestion_artifact = DataIngestionArtifact(
                 ingested_emails=ingested_emails

@@ -16,8 +16,3 @@ class DataIngestionArtifact:
 @dataclass
 class DataTransformationArtifact:
     processed_emails: list
-
-@dataclass
-class DataExporterArtifact:
-    export_status: bool
-    export_report_file_path: str

@@ -1,8 +1,9 @@
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
-from from_root import from_root
 from datetime import datetime
+from from_root import from_root
 
 _LOG_DIR = "logs"
 _LOG_FILE = f"{datetime.now().strftime('%d_%m_%Y_%H_%M_%S')}.log"
@@ -27,12 +28,21 @@ def configure_logger() -> logging.Logger:
     )
 
     file_handler = RotatingFileHandler(
-        _log_file_path, maxBytes=_MAX_LOG_SIZE, backupCount=_BACKUP_COUNT
+        _log_file_path, maxBytes=_MAX_LOG_SIZE, backupCount=_BACKUP_COUNT, encoding='utf-8'
     )
     file_handler.setFormatter(formatter)
     file_handler.setLevel(logging.DEBUG)
 
-    console_handler = logging.StreamHandler()
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+    try:
+        sys.stderr.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
+    console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setFormatter(formatter)
     console_handler.setLevel(logging.INFO)
 

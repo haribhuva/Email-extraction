@@ -41,4 +41,4 @@ class ClientEstablishmentComponent:
             )
 
         except Exception as e:
-            raise MyException("Client Establishment failed", e, sys)
+            raise MyException(f"Client Establishment failed: {e}", sys)

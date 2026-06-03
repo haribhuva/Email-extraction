@@ -1,6 +1,8 @@
 import os
 import sys
 import imaplib
+import time
+import ssl
 
 from backend.logger import logging
 from backend.exception import MyException
@@ -42,7 +44,14 @@ class IMAPClient:
             if not credentials or not credentials.valid:
                 if credentials and credentials.expired and credentials.refresh_token:
                     logging.info(f"Refreshing IMAP token for {email_account}")
-                    credentials.refresh(Request())
+                    try:
+                        credentials.refresh(Request())
+                    except Exception as refresh_error:
+                        logging.warning(f"Failed to refresh token: {refresh_error}")
+                        if os.path.exists(token_path):
+                            os.remove(token_path)
+                            logging.info(f"Deleted expired token at {token_path}. Please restart script to re-authenticate.")
+                        raise MyException(f"Token expired/revoked. Please re-run to authenticate again. Details: {refresh_error}", sys)
                 else:
                     logging.info(f"Starting OAuth flow for {email_account}")
                     flow = InstalledAppFlow.from_client_secrets_file(
@@ -56,11 +65,20 @@ class IMAPClient:
 
             auth_string = f"user={email_account}\1auth=Bearer {credentials.token}\1\1"
 
-            imap_conn = imaplib.IMAP4_SSL(IMAP_SERVER)
-            imap_conn.authenticate("XOAUTH2", lambda _: auth_string.encode())
-
-            logging.info(f"IMAP connection established for {email_account}")
-            return imap_conn, credentials
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    context = ssl.create_default_context()
+                    imap_conn = imaplib.IMAP4_SSL(IMAP_SERVER, ssl_context=context)
+                    imap_conn.authenticate("XOAUTH2", lambda _: auth_string.encode())
+                    
+                    logging.info(f"IMAP connection established for {email_account}")
+                    return imap_conn, credentials
+                except Exception as e:
+                    logging.warning(f"IMAP connection attempt {attempt + 1} failed: {e}")
+                    if attempt == max_retries - 1:
+                        raise e
+                    time.sleep(2)
 
         except Exception as e:
             raise MyException(

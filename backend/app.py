@@ -16,8 +16,6 @@ from pydantic import BaseModel
 from pipeline.training_pipeline import TrainingPipeline
 from logger import logging
 
-# Import HalfPipeline from backend/main.py
-from main import HalfPipeline
 
 logger = logging.getLogger("api")
 
@@ -72,37 +70,6 @@ async def trigger_pipeline(background_tasks: BackgroundTasks):
     background_tasks.add_task(run_pipeline_task)
     return {"status": "success", "message": "Full pipeline started in the background."}
 
-def run_half_pipeline_task():
-    global pipeline_state
-    try:
-        pipeline_state["is_running"] = True
-        pipeline_state["last_run_status"] = "Running"
-        pipeline_state["error_message"] = None
-        pipeline_state["pipeline_type"] = "half"
-        
-        logger.info("Starting background half pipeline task...")
-        pipeline = HalfPipeline()
-        pipeline.run_pipeline()
-        
-        pipeline_state["last_run_status"] = "Completed"
-        logger.info("Background half pipeline task completed successfully.")
-        
-    except Exception as e:
-        pipeline_state["last_run_status"] = "Failed"
-        pipeline_state["error_message"] = str(e)
-        logger.error(f"Background half pipeline task failed: {e}", exc_info=True)
-    finally:
-        pipeline_state["is_running"] = False
-
-@app.post("/api/run-half-pipeline")
-async def trigger_half_pipeline(background_tasks: BackgroundTasks):
-    global pipeline_state
-    
-    if pipeline_state["is_running"]:
-        return {"status": "error", "message": "A pipeline is already running."}
-        
-    background_tasks.add_task(run_half_pipeline_task)
-    return {"status": "success", "message": "Half pipeline started in the background."}
 
 @app.get("/api/status")
 async def get_status():

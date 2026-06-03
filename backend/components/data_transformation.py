@@ -1,19 +1,19 @@
 import os
-import json
 import re
 import sys
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+import yaml
+import phonenumbers
+from email.utils import getaddresses, parsedate_to_datetime
+from phonenumbers import PhoneNumberMatcher, PhoneNumberFormat, is_valid_number, Leniency
 
-from email.utils import getaddresses
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from backend.logger import logging
+from backend.exception import MyException
 from backend.entity.config_entity import DataTransformationConfig
 from backend.entity.artifact_entity import DataIngestionArtifact, DataTransformationArtifact, ClientEstablishmentArtifact
 from backend.constants import CLEAN_DATA_SCHEMA_FILE_PATH, GOOGLE_SPREAD_SHEET_ID, DATA_TRANSFORMATION_SHEET_NAME
-import yaml
-import phonenumbers
-from phonenumbers import PhoneNumberMatcher, PhoneNumberFormat, is_valid_number, Leniency
 
-logger = logging.getLogger("data_transformation")
+# logger = logging.getLogger("data_transformation")
 
 class DataTransformationComponent:
     def __init__(self, config: DataTransformationConfig, ingestion_artifact: DataIngestionArtifact, client_artifact: ClientEstablishmentArtifact):
@@ -21,50 +21,68 @@ class DataTransformationComponent:
         self.ingestion_artifact = ingestion_artifact
         self.client_artifact = client_artifact
 
-    def extract_phone_number(self, text: str, default_region: str = None) -> str | None:
-        """Extracts valid, context-verified phone numbers from email text."""
+    def extract_phone_number(self, text: str, default_region: str = "IN", exclude_emails: list = None) -> str | None:
         if not text:
             return None
+        
+        exclude_emails_lower = {e.strip().lower() for e in (exclude_emails or []) if e}
+
 
         found = []
-        seen_e164 = set()
+        seen_raw = set() 
+        
         regions = ([default_region] if default_region else []) + \
-                  [r for r in ["US", "GB", "IN", "DE", "FR", "AU", "CA", "SG", "AE", "ZA"]
+                  [r for r in ["US", "GB", "DE", "FR", "AU", "CA", "SG", "AE", "ZA"]
                    if r != default_region]
 
+        # Context boundary remains widened to catch comma-separated lists
         phone_label_re = re.compile(
             r'(?:phone|mobile|cell(?:ular)?|tel(?:ephone)?|direct|office|work|home'
-            r'|hotline|whatsapp|viber|contact|call|reach|fax|ph|mob)\s*[:\-\|]?\s*$',
+            r'|hotline|whatsapp|viber|contact|call|reach|fax|ph|mob)\s*[:\-\|]?\s*(?:[\d\+\-\(\)\s,;]*)$',
             re.IGNORECASE
         )
 
         for region in regions:
-            for match in PhoneNumberMatcher(text, region, leniency=Leniency.STRICT_GROUPING):
+            for match in PhoneNumberMatcher(text, region, leniency=Leniency.VALID):
                 phone = match.number
+                
                 if not is_valid_number(phone):
                     continue
+
+                raw_str = match.raw_string.strip()
+
+                pre_context = text[max(0, match.start - 80): match.start]
+                cc_match = re.search(r'(\+\d{1,4}\s*)$', pre_context)
+                if cc_match:
+                    raw_str = cc_match.group(1) + raw_str
 
                 char_before = text[match.start - 1] if match.start > 0 else " "
                 char_after  = text[match.end] if match.end < len(text) else " "
                 if char_before.isalnum() or char_after.isalnum():
                     continue
 
-                has_separators  = bool(re.search(r'[\s\-\.\(\)\/]', match.raw_string))
-                pre_context     = text[max(0, match.start - 80): match.start]
+                has_separators  = bool(re.search(r'[\+\s\-\.\(\)\/]', raw_str))
                 has_phone_label = bool(phone_label_re.search(pre_context))
 
                 if not has_separators and not has_phone_label:
                     continue
 
-                e164 = phonenumbers.format_number(phone, PhoneNumberFormat.E164)
-                if e164 not in seen_e164:
-                    seen_e164.add(e164)
-                    found.append(e164)
+                # If the exact string hasn't been seen yet, save it.
+                if raw_str not in seen_raw:
+                    seen_raw.add(raw_str)
+                    found.append(raw_str)
+
+        # Extract extra emails from body and signature
+        email_pattern = re.compile(r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}')
+        for email_match in email_pattern.finditer(text):
+            email_str = email_match.group().strip()
+            if email_str not in seen_raw and email_str.lower() not in exclude_emails_lower:
+                seen_raw.add(email_str)
+                found.append(email_str)
 
         return ", ".join(found) if found else None
     
-    def extract_company_name(self, email_addresses):
-        """Extracts company name from a list of email addresses, ignoring generic domains."""
+    def extract_company_name(self, email_addresses: list) -> str | None:
         if not email_addresses:
             return None
         
@@ -88,176 +106,215 @@ class DataTransformationComponent:
                 if company in ['co', 'com', 'org', 'net', 'edu', 'gov'] and len(parts) > 2:
                     company = parts[-3]
                 
-                company_cleaned = company.replace('-', ' ').title()
-                return company_cleaned
+                return company.replace('-', ' ').title()
                 
         return None
 
-    def extract_mail_ids(self, email_data):
-        headers = []
-        for field in ["to_header", "from_header", "cc_header", "bcc_header", "cc", "bcc"]:
-            val = email_data.get(field)
-            if val:
-                headers.append(val)
-                
-        combined_header = ", ".join(headers)
-        addresses = getaddresses([combined_header])
-        
-        valid_emails = []
-        for name, email in addresses:
-            if email and '@' in email:
-                valid_emails.append(email)
-                
+    def extract_mail_ids(self, header_string: str) -> str | None:
+        if not header_string:
+            return None
+
+        addresses = getaddresses([str(header_string)])
         seen = set()
         unique_emails = []
-        for e in valid_emails:
-            if e not in seen:
-                seen.add(e)
-                unique_emails.append(e)
+        
+        for name, email in addresses:
+            if email and '@' in email:
+                clean_email = email.strip()
+                if clean_email not in seen:
+                    seen.add(clean_email)
+                    unique_emails.append(clean_email)
                 
         return ", ".join(unique_emails) if unique_emails else None
 
-    def parse_date_time(self, date_str):
+    def parse_date_time(self, date_str: str):
         if not date_str:
             return None, None
         try:
-            from email.utils import parsedate_to_datetime
             dt = parsedate_to_datetime(date_str)
-            formatted_date = f"{dt.day}-{dt.month}-{dt.year}"
-            formatted_time = dt.strftime("%H:%M:%S")
-            return formatted_date, formatted_time
+            return f"{dt.day}-{dt.month}-{dt.year}", dt.strftime("%H:%M:%S")
         except Exception:
             return None, None
 
-    def extract_mail_body(self, body_text):
-        """Cleans and extracts meaningful text from the mail body, removing HTML and excess whitespace."""
+    def get_latest_reply(self, text: str) -> str:
+        if not text:
+            return ""
+            
+        try:
+            from email_reply_parser import EmailReplyParser
+            text = EmailReplyParser.parse_reply(text)
+        except ImportError:
+            pass
+            
+        patterns = [
+            r'\bOn\s+(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)?[\s,]*\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec).*?wrote:',
+            r'\bOn\s+.*?(?:<.*?>|@.*?)\s*wrote:',
+            r'-{3,}\s*Original Message\s*-{3,}',
+            r'_{10,}',
+            r'\bFrom:\s+.*?\bSent:\s+'
+        ]
+        for pattern in patterns:
+            parts = re.split(pattern, text, flags=re.IGNORECASE)
+            if len(parts) > 1:
+                text = parts[0]
+        return text.strip()
+
+    def extract_mail_body(self, body_text: str) -> str:
         if not body_text:
             return ""
-        # Remove HTML tags
-        clean_re = re.compile('<.*?>')
-        clean_text = re.sub(clean_re, ' ', str(body_text))
-        # Remove extra whitespace, tabs, and newlines
-        clean_text = re.sub(r'\s+', ' ', clean_text).strip()
-        return clean_text
+            
+        # Convert HTML line breaks to real newlines to help the reply parser
+        clean_text = re.sub(re.compile(r'<br\s*/?>', re.IGNORECASE), '\n', str(body_text))
+        clean_text = re.sub(re.compile(r'</p>', re.IGNORECASE), '\n', clean_text)
+        
+        # Strip remaining HTML tags
+        clean_text = re.sub(re.compile('<.*?>'), ' ', clean_text)
+        
+        # Clean email history
+        clean_text = self.get_latest_reply(clean_text)
+        
+        # Collapse whitespace into single line spaces
+        return re.sub(r'\s+', ' ', clean_text).strip()
+
+    def clean_subject(self, subject: str) -> str:
+        if not subject:
+            return ""
+        # Recursively remove any Re:, Fwd:, or FW: prefixes
+        cleaned = re.sub(r'^(?:\s*(?:re|fw|fwd)\s*:)+', '', subject, flags=re.IGNORECASE)
+        return cleaned.strip()
 
     def initiate_data_transformation(self) -> DataTransformationArtifact:
         try:
-            logger.info("Starting Data Transformation Component...")
+            logging.info("=== Starting Data Transformation Component ===")
             
             raw_emails = self.ingestion_artifact.ingested_emails
             if not raw_emails:
-                logger.info("No raw emails found in ingestion artifact to transform.")
-                raw_emails = []
+                logging.warning("ABORT: No raw emails found in ingestion artifact. Returning empty payload.")
+                return DataTransformationArtifact(processed_emails=[])
 
+            logging.info(f"Loaded {len(raw_emails)} raw emails from ingestion artifact. Beginning transformation loop.")
             processed_emails = []
             
-            logger.info("Parsing raw emails into fixed schema...")
-            for email_data in raw_emails:
+            for index, email_data in enumerate(raw_emails):
+                # STRICT INGESTION GATE
+                if not email_data or not isinstance(email_data, dict):
+                    logging.warning(f"Record {index} skipped: Invalid payload type passed by ingestion (Expected dict).")
+                    continue
+                
+                # CORE VALIDATION
+                raw_from = email_data.get("from_header", "")
+                raw_to = email_data.get("to_header", "")
+                if not raw_from and not raw_to:
+                    logging.warning(f"Record {index} skipped: Missing core routing headers (From/To).")
+                    continue
+
+                # logging.debug(f"Transforming record {index} - Subject: {email_data.get('subject', 'No Subject')[:30]}")
+
                 folder_type = email_data.get("folder_type", "unknown")
                 
-                mail_id = self.extract_mail_ids(email_data)
-                
-                target_header = email_data.get("from_header", "") if folder_type == "receive" else email_data.get("to_header", "")
+                # Target header logic kept only for the 'name' extraction
+                target_header = raw_from if folder_type == "receive" else raw_to
                 parsed_addresses = getaddresses([target_header])
                 name = parsed_addresses[0][0] if parsed_addresses and parsed_addresses[0][0] else None
                 
-                email_list = [addr.strip() for addr in (mail_id or "").split(",") if addr.strip()]
-                company_name = self.extract_company_name(email_list)
-                contact_number = self.extract_phone_number(email_data.get("body", ""))
-                clean_body = self.extract_mail_body(email_data.get("body", ""))
+                # Clean name if it contains an email or is empty but we have an email
+                if name and '@' in name:
+                    name = name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
+                elif not name and parsed_addresses and parsed_addresses[0][1]:
+                    email_str = parsed_addresses[0][1]
+                    if '@' in email_str:
+                        name = email_str.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
+
+                # STRICT OVERRIDE: Always extract company name from the from_header
+                from_parsed_addresses = getaddresses([raw_from])
+                from_emails = [email for _, email in from_parsed_addresses if email and '@' in email]
+                company_name = self.extract_company_name(from_emails)
+                if company_name and '@' in company_name:
+                    company_name = company_name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
                 
-                target_header = email_data.get("from_header", "") if folder_type == "receive" else email_data.get("to_header", "")
-                from_email_only = self.extract_mail_ids({"from_header": target_header}) or target_header
-                to_emails_combined = self.extract_mail_ids({"to_header": email_data.get("to_header", "")}) or email_data.get("to_header", "")
-                # from_email_only = self.extract_mail_ids({"from_header": email_data.get("from_header", "")}) or email_data.get("from_header", "")
+                from_email_only = self.extract_mail_ids(raw_from) or raw_from
+                to_email_only = self.extract_mail_ids(raw_to) or raw_to
                 
-                # Extract all recipient emails (TO, CC, BCC)
-                # recipient_headers = {k: email_data.get(k) for k in ["to_header", "cc_header", "bcc_header", "cc", "bcc"]}
-                # to_emails_combined = self.extract_mail_ids(recipient_headers) or ""
+                # Collect emails to exclude from body extractions
+                exclude_list = []
+                if from_email_only: exclude_list.extend([e.strip() for e in from_email_only.split(',')])
+                if to_email_only: exclude_list.extend([e.strip() for e in to_email_only.split(',')])
                 
                 date_formatted, time_formatted = self.parse_date_time(email_data.get("date", ""))
                 
-                # The schema validation expects these exact keys (e.g., from schema.yaml)
                 processed_emails.append({
                     "date": date_formatted,
                     "time": time_formatted,
                     "name": name,
                     "company_name": company_name,
                     "from_header": from_email_only,
-                    "to_header": to_emails_combined,
-                    "subject": email_data.get("subject", ""),
-                    "mail_body": clean_body,
+                    "to_header": to_email_only,
+                    "subject": self.clean_subject(email_data.get("subject", "")),
+                    "mail_body": self.extract_mail_body(email_data.get("body", "")),
                     "type": folder_type,
-                    "contact_number": contact_number
+                    "contact_number": self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list)
                 })
 
-            logger.info(f"Successfully processed {len(processed_emails)} emails.")
+            logging.info(f"Transformation complete. {len(processed_emails)} out of {len(raw_emails)} emails successfully processed.")
 
-            # Formulate the Google Sheet rows
+            logging.info(f"Loading YAML schema from: {CLEAN_DATA_SCHEMA_FILE_PATH}")
             with open(CLEAN_DATA_SCHEMA_FILE_PATH, "r") as f:
                 schema = yaml.safe_load(f)
-            columns = []
-            for col in schema.get("columns", []):
-                if isinstance(col, dict):
-                    columns.extend(list(col.keys()))
-                else:
-                    columns.append(col)
+            
+            columns = [list(col.keys())[0] if isinstance(col, dict) else col for col in schema.get("columns", [])]
+            logging.info(f"Schema loaded. Extracted {len(columns)} columns for formatting.")
 
-            logger.info("Verifying keys against clean_data_schema...")
-            for idx, record in enumerate(processed_emails):
-                record_keys = list(record.keys())
-                missing_keys = [col for col in columns if col not in record_keys]
-                if missing_keys:
-                    logger.warning(f"Record {idx} is missing keys: {missing_keys}")
-                extra_keys = [key for key in record_keys if key not in columns]
-                if extra_keys:
-                    logger.warning(f"Record {idx} has extra unexpected keys: {extra_keys}")
+            if not GOOGLE_SPREAD_SHEET_ID:
+                logging.error("FATAL: GOOGLE_SPREAD_SHEET_ID environment variable is missing.")
+                raise Exception("GOOGLE_SPREAD_SHEET_ID is not configured.")
 
-            logger.info("Converting JSON data to 2D array for Google Sheets...")
+            logging.info(f"Authenticating with Google Sheets API for Spreadsheet ID is sucessful.")
+            gs_client = self.client_artifact.google_sheet_client
+            spreadsheet = gs_client.open_by_key(GOOGLE_SPREAD_SHEET_ID)
+            sheet_name = DATA_TRANSFORMATION_SHEET_NAME
+            
+            existing_keys = set()
+            try:
+                clean_data_sheet = spreadsheet.worksheet(sheet_name)
+                logging.info(f"Worksheet '{sheet_name}' located successfully.")
+                logging.info("Fetching existing records to check for duplicates.")
+                try:
+                    records = clean_data_sheet.get_all_records()
+                    for r in records:
+                        key = (str(r.get('date', '')), str(r.get('time', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
+                        existing_keys.add(key)
+                except Exception as e:
+                    logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
+            except Exception:
+                logging.info(f"Worksheet '{sheet_name}' not found. Creating new worksheet.")
+                clean_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
+                clean_data_sheet.update('A1', [columns])
+
+            logging.info("Formatting processed data into Google Sheets 2D array structure.")
             rows_to_append = []
             for record in processed_emails:
+                key = (str(record.get('date', '')), str(record.get('time', '')), str(record.get('from_header', '')), str(record.get('subject', '')))
+                if key in existing_keys:
+                    continue
+                    
                 row = []
                 for col in columns:
-                    val = record.get(col)
-                    val_str = str(val) if val is not None else ""
-                    # Google Sheets limit is 50,000 chars per cell. Truncating to avoid API error.
+                    val_str = str(record.get(col, "")) if record.get(col) is not None else ""
                     if len(val_str) > 49500:
                         val_str = val_str[:49500] + "... [TRUNCATED]"
                     row.append(val_str)
                 rows_to_append.append(row)
-
-            # Export to Google Spreadsheet
-            gs_client = self.client_artifact.google_sheet_client
-            if GOOGLE_SPREAD_SHEET_ID:
-                spreadsheet = gs_client.open_by_key(GOOGLE_SPREAD_SHEET_ID)
-            else:
-                raise Exception("GOOGLE_SPREAD_SHEET_ID is not configured in environment variables.")
-            sheet_name = DATA_TRANSFORMATION_SHEET_NAME
-            
-            try:
-                clean_data_sheet = spreadsheet.worksheet(sheet_name)
-                logger.info(f"Worksheet '{sheet_name}' already exists.")
-                # Do not clear the existing data, we append as per new requirements
-            except Exception:
-                logger.info(f"Worksheet '{sheet_name}' does not exist. It will be created.")
-                clean_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
-                clean_data_sheet.update('A1', [columns])
             
             if rows_to_append:
-                logger.info(f"Appending {len(rows_to_append)} rows to '{sheet_name}'...")
+                logging.info(f"Executing append API call. Pushing {len(rows_to_append)} rows to Google Sheets.")
                 clean_data_sheet.append_rows(rows_to_append)
+                logging.info("Push successful.")
             else:
-                logger.info(f"No new records to append to '{sheet_name}'.")
+                logging.info("No valid records to append. Skipping API push.")
 
-            logger.info("Skipping local file save as per updated requirements.")
-
-            data_transformation_artifact = DataTransformationArtifact(
-                processed_emails=processed_emails
-            )
-
-            logger.info("Data Transformation Component completed successfully.")
-            return data_transformation_artifact
+            logging.info("=== Data Transformation Component Completed Successfully ===")
+            return DataTransformationArtifact(processed_emails=processed_emails)
 
         except Exception as e:
-            logger.error(f"Error occurred during Data Transformation: {e}", exc_info=True)
-            raise e
+            # logging.error(f"CRITICAL FAILURE in Data Transformation: {str(e)}")
+            raise MyException(f"Error occurred during Data Transformation: {e}", exc_info=True)

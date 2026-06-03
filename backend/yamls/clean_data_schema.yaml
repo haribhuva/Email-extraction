@@ -1,4 +1,5 @@
 columns:
+  - type : string
   - date : string
   - time : string
   - name : string
@@ -7,5 +8,4 @@ columns:
   - to_header : string
   - subject : string
   - mail_body : string
-  - type : string
-  - contact_number : string
+  - contact : string

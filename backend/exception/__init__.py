@@ -1,4 +1,3 @@
-"""Custom exception with traceback detail for pipeline error reporting."""
 import sys
 import logging
 
