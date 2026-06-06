@@ -5,6 +5,7 @@ import yaml
 import phonenumbers
 from email.utils import getaddresses, parsedate_to_datetime
 from phonenumbers import PhoneNumberMatcher, PhoneNumberFormat, is_valid_number, Leniency
+from dateutil import parser as date_parser
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from backend.logger import logging
@@ -131,10 +132,16 @@ class DataTransformationComponent:
         if not date_str:
             return None, None
         try:
+            # Try RFC 2822 format first
             dt = parsedate_to_datetime(date_str)
             return f"{dt.day}-{dt.month}-{dt.year}", dt.strftime("%H:%M:%S")
         except Exception:
-            return None, None
+            try:
+                # Fallback to generic date parser for strings like "5-10-2025"
+                dt = date_parser.parse(date_str)
+                return f"{dt.day}-{dt.month}-{dt.year}", dt.strftime("%H:%M:%S")
+            except Exception:
+                return None, None
 
     def get_latest_reply(self, text: str) -> str:
         if not text:
@@ -252,7 +259,7 @@ class DataTransformationComponent:
                     "subject": self.clean_subject(email_data.get("subject", "")),
                     "mail_body": self.extract_mail_body(email_data.get("body", "")),
                     "type": folder_type,
-                    "contact_number": self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list)
+                    "contact": self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list)
                 })
 
             logging.info(f"Transformation complete. {len(processed_emails)} out of {len(raw_emails)} emails successfully processed.")
@@ -288,7 +295,7 @@ class DataTransformationComponent:
             except Exception:
                 logging.info(f"Worksheet '{sheet_name}' not found. Creating new worksheet.")
                 clean_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
-                clean_data_sheet.update('A1', [columns])
+                clean_data_sheet.update(values=[columns], range_name='A1')
 
             logging.info("Formatting processed data into Google Sheets 2D array structure.")
             rows_to_append = []
