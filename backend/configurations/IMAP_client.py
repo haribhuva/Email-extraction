@@ -3,28 +3,23 @@ import sys
 import imaplib
 import time
 import ssl
+import json
 
 from backend.logger import logging
 from backend.exception import MyException
 
-from google.oauth2.credentials import Credentials as OAuth2Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
+from google.oauth2.service_account import Credentials as ServiceAccountCredentials
 from google.auth.transport.requests import Request
+from cryptography.fernet import Fernet
 
 from backend.constants import (
     IMAP_SCOPES,
     IMAP_SERVER,
-    EMAIL_CREDS_FILE_NAME,
 )
 
 class IMAPClient:
     def __init__(self):
-        self.base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        self.creds_dir = os.path.join(self.base_dir, 'credentials')
-        self.token_dir = os.path.join(self.creds_dir, 'tokens')
-        self.client_secret_path = os.path.join(self.creds_dir, EMAIL_CREDS_FILE_NAME)
-
-        os.makedirs(self.token_dir, exist_ok=True)
+        pass
 
     def get_client(self, email_account: str):
         """
@@ -32,36 +27,23 @@ class IMAPClient:
         Returns:
             (imap_connection, oauth_credentials)
         """
-        credentials = None
-        token_path = os.path.join(self.token_dir, f"{email_account}.json")
-
         try:
-            if os.path.exists(token_path):
-                credentials = OAuth2Credentials.from_authorized_user_file(
-                    token_path, IMAP_SCOPES
-                )
+            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            service_account_file = os.path.join(base_dir, "credentitals", "service_accont_key.json")
+            
+            if not os.path.exists(service_account_file):
+                raise MyException(f"Service account key not found at {service_account_file}", sys)
 
-            if not credentials or not credentials.valid:
-                if credentials and credentials.expired and credentials.refresh_token:
-                    logging.info(f"Refreshing IMAP token for {email_account}")
-                    try:
-                        credentials.refresh(Request())
-                    except Exception as refresh_error:
-                        logging.warning(f"Failed to refresh token: {refresh_error}")
-                        if os.path.exists(token_path):
-                            os.remove(token_path)
-                            logging.info(f"Deleted expired token at {token_path}. Please restart script to re-authenticate.")
-                        raise MyException(f"Token expired/revoked. Please re-run to authenticate again. Details: {refresh_error}", sys)
-                else:
-                    logging.info(f"Starting OAuth flow for {email_account}")
-                    flow = InstalledAppFlow.from_client_secrets_file(
-                        self.client_secret_path,
-                        IMAP_SCOPES
-                    )
-                    credentials = flow.run_local_server(port=0)
-
-                with open(token_path, "w") as f:
-                    f.write(credentials.to_json())
+            logging.info(f"Authenticating via Service Account for {email_account} directly from file.")
+            
+            credentials = ServiceAccountCredentials.from_service_account_file(
+                service_account_file,
+                scopes=IMAP_SCOPES
+            )
+            credentials = credentials.with_subject(email_account)
+            
+            # Refresh to get a token
+            credentials.refresh(Request())
 
             auth_string = f"user={email_account}\1auth=Bearer {credentials.token}\1\1"
 

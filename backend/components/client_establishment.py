@@ -24,10 +24,8 @@ class ClientEstablishmentComponent:
                 self.config.email_account
             )
 
-            # ---------- Google Sheets ----------
-            logging.info("Initializing Google Sheets client")
-            sheet_client = GoogleSheetClient()
-            google_sheet_service, google_sheet_credentials = sheet_client.get_client()
+            # ---------- Google Sheets (Disabled) ----------
+            logging.info("Google Sheets client initialization skipped as per config")
 
             logging.info("Client Establishment completed successfully")
 
@@ -35,9 +33,9 @@ class ClientEstablishmentComponent:
                 email_account=self.config.email_account,
                 imap_connection=imap_connection,
                 imap_credentials=imap_credentials,
-                google_sheet_service=google_sheet_service,
-                google_sheet_credentials=google_sheet_credentials,
-                google_sheet_client=google_sheet_service
+                google_sheet_service=None,
+                google_sheet_credentials=None,
+                google_sheet_client=None
             )
 
         except Exception as e:

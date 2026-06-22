@@ -219,6 +219,7 @@ __marimo__/
 
 # credentials
 credentials/
+backend\credentitals
 backend/credentials/
 
 # Artifacts

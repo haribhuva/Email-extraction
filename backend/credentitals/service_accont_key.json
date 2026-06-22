@@ -1,0 +1,13 @@
+{
+  "type": "service_account",
+  "project_id": "paese-cosmetics",
+  "private_key_id": "6a04da836993c3ec12a443f9146cdd8983f02cb1",
+  "private_key": "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDSFeAXsA9JsKeR\nhL35QIlnIgQc24a/O9DgHTPMJuJUhrzb5vVTa259U1ENoOT3kiRWqzt0OgtapR6D\nERzLMc8mBx/IIZ82B47/XicGTsX3M4pzBlygdPQIRajOqbYTZryrRcpkhgNuremO\nLPWhBuF+Msjp0kZxC+6TFXBXXQs/HJWSV9p/avhu82NnrqA2a7Op1hwP90COz/ur\nlHgVmcWOyVF8hEpS8z4Z427bDSb2O4lz7s0ItjPbTBwogKCxyxs1cldahE4owV6o\nUEDmS+t3FLuCVntZnnd+GHh7gsSbLQbS7eWJSjAta8iqMxXTQnX6OgCEep2Fhw6Z\nZwpi9k8NAgMBAAECggEAJDFdlmcf8x+KdtDqE5dRNKHRGJGfULHC5eFSC6FFS6+c\nuLu81v7CnbetVo459AbK2N2OFBNt4lNhAs5/aeguWkxO5uEX9yxtL8RuL7GBfHl2\nKCPX8FLFuekaUGQ/eG8yIMWYvSGzVK2Ed5h6RqATV/Ty1QmDVjVqiA9g98QRTHFV\nrSRk9oPuOzNkw3ZlmEKq9LLAFDXexOYoAjHFnovfo4wqMBIBfkOLuLAsakzpCKt4\ntbipDqgDmcrIMPGEUgfyB6rkPyeKF7FkipGjkdkuNDEBJpv1CZqjiXu91gYLSQor\nR0glU4O/Kpc9vKCZQiG4LsnUWK0DsqoRDqjsn1wV4QKBgQD2HBekvZN9sZ0a+AgV\nTiMlw2I22AojXm0iFtC3V4vsVOWjtX1F1AhLj9XWzOqn9BEVUt45+FWeiveeSgSj\nyg+b9RjkYZIP1yMAGd/C3pos3nRgQEh8t6qP3YF9PoM7TgJ5OCaF9j/wOvvydFz0\nzo5eFM/V5Y303L3F/OalM1fQ0QKBgQDahyzgyeebOnXVpCvLxh6DDcO/Jlrm0njv\nucA1akv4jUzEY61dCAawdk52NCD9+CTSZyoFBv0YdtVB3mZ24ObKo74LP+AKwMck\nowAms6LqIg9H6iJRidirkpf4yJH91/FrQTUIiW+cB49KFqEnaD4XUVqKhSLRgJog\n0D5uLl4JfQKBgBiRKVMKkYSEjFg61iO6Twvf+xfabPim3mH+wQrsNE19FAdJgJ3N\n0p4oV4I/plTpqiLkyMYkofdXi+xDGz92ViSNTNTPYJMwOJA0BQAg1GcSNa+9+v5o\nHyCJTfnAmbz7xodvMXlB4ZQLb0b+kqDlVZTSowSJC6ibuF3hJuzquSNhAoGAAze8\nVG8Epwd8VrH9Jxn6twlL2ZOyAPYWa8k7aE3xYm6KM9YX5mfI2W5Uh28LEVJHEIYO\nW1aYAXU2fKrOrW9wVomEsdu169Kc3BA+X1OD0ZjAytlKuhKiixw0eqhRZgB5AJBM\nPJzxdMWzuW6N3uutBmDfSWzeb2FKY7NNSAgMwG0CgYEAucmBhWsblC7gVV3YjZOO\ncqeRrl+ut1ckQ1KqxZEYbqwpqKIkAGqttj/9B0Yph/7BXHv7WJH3bVkrIrxE0aej\nxOuoBOSrxDgbSWsCCiKx84I5Hd2sru5ljGlnhp7JcJFyqHDI5YnGbNf58tzRPa5K\nfzdRg/lhSbRiFO326XgeqOM=\n-----END PRIVATE KEY-----\n",
+  "client_email": "email-sracpping@paese-cosmetics.iam.gserviceaccount.com",
+  "client_id": "113373864568874909636",
+  "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+  "token_uri": "https://oauth2.googleapis.com/token",
+  "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+  "client_x509_cert_url": "https://www.googleapis.com/robot/v1/metadata/x509/email-sracpping%40paese-cosmetics.iam.gserviceaccount.com",
+  "universe_domain": "googleapis.com"
+}

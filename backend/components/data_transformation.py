@@ -12,7 +12,9 @@ from backend.logger import logging
 from backend.exception import MyException
 from backend.entity.config_entity import DataTransformationConfig
 from backend.entity.artifact_entity import DataIngestionArtifact, DataTransformationArtifact, ClientEstablishmentArtifact
-from backend.constants import CLEAN_DATA_SCHEMA_FILE_PATH, GOOGLE_SPREAD_SHEET_ID, DATA_TRANSFORMATION_SHEET_NAME
+from backend.constants import MONGO_DB_NAME, MONGO_CLEAN_COLLECTION_NAME
+from backend.configurations.mongo_db_client import get_mongo_db
+from backend.configurations.monitored_emails_client import MonitoredEmailsClient
 
 # logger = logging.getLogger("data_transformation")
 
@@ -264,64 +266,48 @@ class DataTransformationComponent:
 
             logging.info(f"Transformation complete. {len(processed_emails)} out of {len(raw_emails)} emails successfully processed.")
 
-            logging.info(f"Loading YAML schema from: {CLEAN_DATA_SCHEMA_FILE_PATH}")
-            with open(CLEAN_DATA_SCHEMA_FILE_PATH, "r") as f:
-                schema = yaml.safe_load(f)
-            
-            columns = [list(col.keys())[0] if isinstance(col, dict) else col for col in schema.get("columns", [])]
-            logging.info(f"Schema loaded. Extracted {len(columns)} columns for formatting.")
-
-            if not GOOGLE_SPREAD_SHEET_ID:
-                logging.error("FATAL: GOOGLE_SPREAD_SHEET_ID environment variable is missing.")
-                raise Exception("GOOGLE_SPREAD_SHEET_ID is not configured.")
-
-            logging.info(f"Authenticating with Google Sheets API for Spreadsheet ID is sucessful.")
-            gs_client = self.client_artifact.google_sheet_client
-            spreadsheet = gs_client.open_by_key(GOOGLE_SPREAD_SHEET_ID)
-            sheet_name = DATA_TRANSFORMATION_SHEET_NAME
-            
-            existing_keys = set()
-            try:
-                clean_data_sheet = spreadsheet.worksheet(sheet_name)
-                logging.info(f"Worksheet '{sheet_name}' located successfully.")
-                logging.info("Fetching existing records to check for duplicates.")
-                try:
-                    records = clean_data_sheet.get_all_records()
-                    for r in records:
-                        key = (str(r.get('date', '')), str(r.get('time', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
-                        existing_keys.add(key)
-                except Exception as e:
-                    logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
-            except Exception:
-                logging.info(f"Worksheet '{sheet_name}' not found. Creating new worksheet.")
-                clean_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
-                clean_data_sheet.update(values=[columns], range_name='A1')
-
-            logging.info("Formatting processed data into Google Sheets 2D array structure.")
-            rows_to_append = []
+            # ── Secondary validation: re-check against monitored_emails ──
+            monitored_client = MonitoredEmailsClient()
+            validated_processed = []
             for record in processed_emails:
+                from_h = record.get("from_header", "")
+                to_h = record.get("to_header", "")
+                if monitored_client.validate_email_record(from_h, to_h):
+                    validated_processed.append(record)
+
+            logging.info(
+                f"Monitored-email validation: {len(validated_processed)} of "
+                f"{len(processed_emails)} records passed for Clean_data."
+            )
+
+            mongo_client = get_mongo_db()
+            db = mongo_client[MONGO_DB_NAME]
+            collection = db[MONGO_CLEAN_COLLECTION_NAME]
+
+            logging.info("Fetching existing records to check for duplicates in MongoDB.")
+            existing_records = collection.find({}, {"date": 1, "time": 1, "from_header": 1, "subject": 1})
+            existing_keys = set()
+            for r in existing_records:
+                key = (str(r.get('date', '')), str(r.get('time', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
+                existing_keys.add(key)
+
+            docs_to_insert = []
+            for record in validated_processed:
                 key = (str(record.get('date', '')), str(record.get('time', '')), str(record.get('from_header', '')), str(record.get('subject', '')))
-                if key in existing_keys:
-                    continue
-                    
-                row = []
-                for col in columns:
-                    val_str = str(record.get(col, "")) if record.get(col) is not None else ""
-                    if len(val_str) > 49500:
-                        val_str = val_str[:49500] + "... [TRUNCATED]"
-                    row.append(val_str)
-                rows_to_append.append(row)
-            
-            if rows_to_append:
-                logging.info(f"Executing append API call. Pushing {len(rows_to_append)} rows to Google Sheets.")
-                clean_data_sheet.append_rows(rows_to_append)
+                if key not in existing_keys:
+                    docs_to_insert.append(record)
+                    existing_keys.add(key)
+
+            if docs_to_insert:
+                logging.info(f"Executing insert API call. Pushing {len(docs_to_insert)} documents to MongoDB.")
+                collection.insert_many(docs_to_insert)
                 logging.info("Push successful.")
             else:
-                logging.info("No valid records to append. Skipping API push.")
+                logging.info("No valid/new records to append. Skipping MongoDB push.")
 
             logging.info("=== Data Transformation Component Completed Successfully ===")
             return DataTransformationArtifact(processed_emails=processed_emails)
 
         except Exception as e:
             # logging.error(f"CRITICAL FAILURE in Data Transformation: {str(e)}")
-            raise MyException(f"Error occurred during Data Transformation: {e}", exc_info=True)
+            raise MyException(f"Error occurred during Data Transformation: {e}")

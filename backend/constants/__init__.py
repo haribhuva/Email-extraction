@@ -7,6 +7,13 @@ import re
 
 load_dotenv()
 
+MONGO_DB_URL = os.getenv("MONGO_DB_URL")
+MONGO_DB_NAME = os.getenv("MONGO_DB_NAME")
+MONGO_RAW_COLLECTION_NAME = os.getenv("MONGO_RAW_COLLECTION_NAME")
+MONGO_CLEAN_COLLECTION_NAME = os.getenv("MONGO_CLEAN_COLLECTION_NAME")
+MONGO_MONITORED_COLLECTION_NAME = os.getenv("MONGO_MONITORED_COLLECTION_NAME")
+GEMINI_API = os.getenv("GEMINI_API")
+
 GOOGLE_SPREAD_SHEET_ID = os.getenv("GOOGLE_SPREAD_SHEET_ID")
 # Extract spreadsheet key if a full URL was provided instead of just the ID
 if GOOGLE_SPREAD_SHEET_ID and "docs.google.com" in GOOGLE_SPREAD_SHEET_ID:
@@ -36,7 +43,7 @@ PIPELINE_NAME = "email_extraction_pipeline"
 ARTIFACT_DIR = os.path.join(from_root(), 'artifacts')
 
 # Data Ingestion constants
-DATA_INGESTION_DIR_NAME: str = SHEET_NAME
+DATA_INGESTION_DIR_NAME: str = "data_ingestion"
 DATA_INGESTION_SHEET_NAME: str = "raw_data"
 
 # Data Transformation constants
@@ -55,6 +62,6 @@ RAW_DATA_SCHEMA_FILE_PATH: str = os.path.join(from_root(), "backend", "yamls", "
 DATA_EXPORTER_DIR_NAME: str = "data_exporter"
 DATA_EXPORTER_REPORT_FILE_NAME: str = "export_report.yaml"
 WORKSHEET_NAME: str = "Email_data"
-CLEAR_EXISTING_SHEET_DATA: bool = True
+CLEAR_EXISTING_SHEET_DATA: bool = False
 
 FOLDER_PATHS_FOR_HALF_PIPELINE: list[str] = []

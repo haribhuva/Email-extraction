@@ -1,18 +1,19 @@
+# from backend.constants import 
 import os
 import sys
 import json
 import yaml
 import email
 import io
-from PIL import Image
-import pytesseract
-if os.name == 'nt':
-    pytesseract.pytesseract.tesseract_cmd = r'C:\Program Files\Tesseract-OCR\tesseract.exe'
+
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 from email.header import decode_header
-from backend.constants import GOOGLE_SPREAD_SHEET_ID, RAW_DATA_SCHEMA_FILE_PATH, DATA_INGESTION_SHEET_NAME, CLEAR_EXISTING_SHEET_DATA
+from backend.constants import RAW_DATA_SCHEMA_FILE_PATH, MONGO_DB_NAME, MONGO_RAW_COLLECTION_NAME
 from backend.logger import logging
 from backend.exception import MyException
+from backend.configurations.mongo_db_client import get_mongo_db
+from backend.configurations.gemini_ocr_client import GeminiOCRClient
+from backend.configurations.monitored_emails_client import MonitoredEmailsClient
 from backend.entity.config_entity import DataIngestionConfig
 from backend.entity.artifact_entity import DataIngestionArtifact, ClientEstablishmentArtifact
 
@@ -21,6 +22,8 @@ class DataIngestionComponent:
                  client_establishment_artifact: ClientEstablishmentArtifact):
         self.data_ingestion_config = data_ingestion_config
         self.client_artifact = client_establishment_artifact
+        self.ocr_client = GeminiOCRClient()
+        self.monitored_client = MonitoredEmailsClient()
 
     def decode_mime_words(self, s):
         """Decode MIME encoded strings into readable string"""
@@ -57,8 +60,7 @@ class DataIngestionComponent:
                     try:
                         image_bytes = part.get_payload(decode=True)
                         if image_bytes:
-                            img = Image.open(io.BytesIO(image_bytes))
-                            text = pytesseract.image_to_string(img)
+                            text = self.ocr_client.extract_text_from_image(image_bytes)
                             if text and text.strip():
                                 extracted_text_from_images += f"\n--- Extracted from {content_type} attachment ---\n{text.strip()}\n"
                     except Exception as e:
@@ -175,12 +177,6 @@ class DataIngestionComponent:
                             "to_header": self.decode_mime_words(
                                 msg.get("To","")
                                 ),
-                            "cc": self.decode_mime_words(
-                                msg.get("Cc", "")
-                                ),
-                            "bcc": self.decode_mime_words(
-                                msg.get("Bcc", "")
-                                ),
                             "date": msg.get("Date", ""),
                             "body": body,
                             "folder_type": email_type,
@@ -236,7 +232,27 @@ class DataIngestionComponent:
             all_emails.extend(sent_emails)
 
             logging.info(f"Total raw emails fetched across all folders: {len(all_emails)}")
-            
+
+            # ── Filter: Only keep emails involving a monitored address ──
+            validated_emails = []
+            skipped_count = 0
+            for record in all_emails:
+                from_h = record.get("from_header", "")
+                to_h = record.get("to_header", "")
+                if self.monitored_client.validate_email_record(from_h, to_h):
+                    validated_emails.append(record)
+                else:
+                    skipped_count += 1
+
+            logging.info(
+                f"Monitored-email filter: {len(validated_emails)} kept, "
+                f"{skipped_count} skipped (no monitored email in From/To)."
+            )
+
+            if not validated_emails:
+                logging.warning("No emails matched monitored addresses. Nothing to insert.")
+                return DataIngestionArtifact(ingested_emails=[])
+
             # Read Schema to determine header order
             logging.info("Reading schema to determine column order...")
             with open(RAW_DATA_SCHEMA_FILE_PATH, "r") as f:
@@ -249,81 +265,15 @@ class DataIngestionComponent:
                 else:
                     columns.append(col)
 
-            google_sheet_client = self.client_artifact.google_sheet_client
-            if GOOGLE_SPREAD_SHEET_ID:
-                spreadsheet = google_sheet_client.open_by_key(GOOGLE_SPREAD_SHEET_ID)
-            else:
-                raise MyException("GOOGLE_SPREAD_SHEET_ID is not configured in environment variables.")
-            
-            # create worksheet as raw data for ingested emails
-            sheet_name = DATA_INGESTION_SHEET_NAME
-            existing_keys = set()
-            try:
-                raw_data_sheet = spreadsheet.worksheet(sheet_name)
-                
-                if CLEAR_EXISTING_SHEET_DATA:
-                    logging.info(f"CLEAR_EXISTING_SHEET_DATA is True. Clearing worksheet '{sheet_name}'.")
-                    raw_data_sheet.clear()
-                    raw_data_sheet.update('A1', [columns])
-                else:
-                    logging.info(f"Worksheet '{sheet_name}' already exists. Fetching existing records to check for duplicates.")
-                    try:
-                        records = raw_data_sheet.get_all_records()
-                        for r in records:
-                            key = (str(r.get('date', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
-                            existing_keys.add(key)
-                    except Exception as e:
-                        logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
-            except Exception:
-                logging.info(f"Worksheet '{sheet_name}' does not exist. It will be created.")
-                raw_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
-                raw_data_sheet.update('A1', [columns])
-
-            logging.info("Converting JSON data to 2D array for Google Sheets...")
-            rows_to_append = []
-            ingested_emails = []
-    
-            for record in all_emails:
-                try:
-                    key = (str(record.get('date', '')), str(record.get('from_header', '')), str(record.get('subject', '')))
-                    if key in existing_keys:
-                        continue
-                    
-                    row = []
-                    for col in columns:
-                        val = record.get(col)
-                        if val is None and col == 'type':
-                            val = record.get('folder_type')
-    
-                        val_str = str(val) if val is not None else ""
-                        if len(val_str) > 49500:
-                            val_str = val_str[:49500] + "... [TRUNCATED]"
-    
-                        row.append(val_str)
-    
-                    rows_to_append.append(row)
-                    ingested_emails.append(record)
-    
-                except Exception as e:
-                    logging.error(f"Skipping bad record id={record.get('id')}: {e}")
-                
-            if rows_to_append:
-                logging.info(f"Appending {len(rows_to_append)} new records to '{sheet_name}'.")
-                raw_data_sheet.append_rows(rows_to_append)
-            else:
-                logging.info("No new emails to append.")
-
-            # Save data locally
-            local_dir = self.data_ingestion_config.data_ingestion_dir
-            os.makedirs(local_dir, exist_ok=True)
-            local_file_path = self.data_ingestion_config.data_ingestion_file_path + ".json"
-            
-            logging.info(f"Saving {len(ingested_emails)} records locally at {local_file_path}")
-            with open(local_file_path, "w") as f:
-                json.dump(ingested_emails, f, indent=4)
+            # Save validated data in DB
+            mongo_client = get_mongo_db()
+            db = mongo_client[MONGO_DB_NAME]
+            collection = db[MONGO_RAW_COLLECTION_NAME]
+            insert_result = collection.insert_many(validated_emails)
+            logging.info(f"Inserted {len(insert_result.inserted_ids)} documents into '{MONGO_RAW_COLLECTION_NAME}'.")
 
             data_ingestion_artifact = DataIngestionArtifact(
-                ingested_emails=ingested_emails
+                ingested_emails=validated_emails
             )
 
             logging.info("Data Ingestion Component completed successfully.")
