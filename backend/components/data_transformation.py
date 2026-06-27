@@ -11,8 +11,11 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 from backend.logger import logging
 from backend.exception import MyException
 from backend.entity.config_entity import DataTransformationConfig
+from backend.entity.schema import CleanEmail
+from pydantic import BaseModel
 from backend.entity.artifact_entity import DataIngestionArtifact, DataTransformationArtifact, ClientEstablishmentArtifact
-from backend.constants import CLEAN_DATA_SCHEMA_FILE_PATH, GOOGLE_SPREAD_SHEET_ID, DATA_TRANSFORMATION_SHEET_NAME
+from backend.constants import CLEAN_DATA_SCHEMA_FILE_PATH, MONGO_DB_URL, MONGO_DB_NAME, MONGO_CLEAN_COLLECTION_NAME
+from pymongo import MongoClient
 
 # logger = logging.getLogger("data_transformation")
 
@@ -39,7 +42,7 @@ class DataTransformationComponent:
         # Context boundary remains widened to catch comma-separated lists
         phone_label_re = re.compile(
             r'(?:phone|mobile|cell(?:ular)?|tel(?:ephone)?|direct|office|work|home'
-            r'|hotline|whatsapp|viber|contact|call|reach|fax|ph|mob)\s*[:\-\|]?\s*(?:[\d\+\-\(\)\s,;]*)$',
+            r'|hotline|whatsapp|viber|contact|call|reach|fax|ph|mob)(?:\s*(?:no|num|number|#))?\s*[:\-\|]?\s*(?:[\d\+\-\(\)\s,;]*)$',
             re.IGNORECASE
         )
 
@@ -51,6 +54,10 @@ class DataTransformationComponent:
                     continue
 
                 raw_str = match.raw_string.strip()
+
+                # Ignore if the raw string looks like an IP address
+                if re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', raw_str):
+                    continue
 
                 pre_context = text[max(0, match.start - 80): match.start]
                 cc_match = re.search(r'(\+\d{1,4}\s*)$', pre_context)
@@ -134,12 +141,14 @@ class DataTransformationComponent:
         try:
             # Try RFC 2822 format first
             dt = parsedate_to_datetime(date_str)
-            return f"{dt.day}-{dt.month}-{dt.year}", dt.strftime("%H:%M:%S")
+            time_str = dt.strftime("%H:%M:%S")
+            return f"{dt.day}-{dt.month}-{dt.year}", time_str
         except Exception:
             try:
                 # Fallback to generic date parser for strings like "5-10-2025"
                 dt = date_parser.parse(date_str)
-                return f"{dt.day}-{dt.month}-{dt.year}", dt.strftime("%H:%M:%S")
+                time_str = dt.strftime("%H:%M:%S")
+                return f"{dt.day}-{dt.month}-{dt.year}", time_str
             except Exception:
                 return None, None
 
@@ -190,138 +199,152 @@ class DataTransformationComponent:
         cleaned = re.sub(r'^(?:\s*(?:re|fw|fwd)\s*:)+', '', subject, flags=re.IGNORECASE)
         return cleaned.strip()
 
-    def initiate_data_transformation(self) -> DataTransformationArtifact:
+    def initiate_data_transformation(self, email_queue=None) -> DataTransformationArtifact:
         try:
             logging.info("=== Starting Data Transformation Component ===")
             
-            raw_emails = self.ingestion_artifact.ingested_emails
-            if not raw_emails:
-                logging.warning("ABORT: No raw emails found in ingestion artifact. Returning empty payload.")
-                return DataTransformationArtifact(processed_emails=[])
-
-            logging.info(f"Loaded {len(raw_emails)} raw emails from ingestion artifact. Beginning transformation loop.")
             processed_emails = []
             
-            for index, email_data in enumerate(raw_emails):
-                # STRICT INGESTION GATE
-                if not email_data or not isinstance(email_data, dict):
-                    logging.warning(f"Record {index} skipped: Invalid payload type passed by ingestion (Expected dict).")
-                    continue
-                
-                # CORE VALIDATION
-                raw_from = email_data.get("from_header", "")
-                raw_to = email_data.get("to_header", "")
-                if not raw_from and not raw_to:
-                    logging.warning(f"Record {index} skipped: Missing core routing headers (From/To).")
-                    continue
-
-                # logging.debug(f"Transforming record {index} - Subject: {email_data.get('subject', 'No Subject')[:30]}")
-
-                folder_type = email_data.get("folder_type", "unknown")
-                
-                # Target header logic kept only for the 'name' extraction
-                target_header = raw_from if folder_type == "receive" else raw_to
-                parsed_addresses = getaddresses([target_header])
-                name = parsed_addresses[0][0] if parsed_addresses and parsed_addresses[0][0] else None
-                
-                # Clean name if it contains an email or is empty but we have an email
-                if name and '@' in name:
-                    name = name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
-                elif not name and parsed_addresses and parsed_addresses[0][1]:
-                    email_str = parsed_addresses[0][1]
-                    if '@' in email_str:
-                        name = email_str.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
-
-                # STRICT OVERRIDE: Always extract company name from the from_header
-                from_parsed_addresses = getaddresses([raw_from])
-                from_emails = [email for _, email in from_parsed_addresses if email and '@' in email]
-                company_name = self.extract_company_name(from_emails)
-                if company_name and '@' in company_name:
-                    company_name = company_name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
-                
-                from_email_only = self.extract_mail_ids(raw_from) or raw_from
-                to_email_only = self.extract_mail_ids(raw_to) or raw_to
-                
-                # Collect emails to exclude from body extractions
-                exclude_list = []
-                if from_email_only: exclude_list.extend([e.strip() for e in from_email_only.split(',')])
-                if to_email_only: exclude_list.extend([e.strip() for e in to_email_only.split(',')])
-                
-                date_formatted, time_formatted = self.parse_date_time(email_data.get("date", ""))
-                
-                processed_emails.append({
-                    "date": date_formatted,
-                    "time": time_formatted,
-                    "name": name,
-                    "company_name": company_name,
-                    "from_header": from_email_only,
-                    "to_header": to_email_only,
-                    "subject": self.clean_subject(email_data.get("subject", "")),
-                    "mail_body": self.extract_mail_body(email_data.get("body", "")),
-                    "type": folder_type,
-                    "contact": self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list)
-                })
-
-            logging.info(f"Transformation complete. {len(processed_emails)} out of {len(raw_emails)} emails successfully processed.")
-
-            logging.info(f"Loading YAML schema from: {CLEAN_DATA_SCHEMA_FILE_PATH}")
-            with open(CLEAN_DATA_SCHEMA_FILE_PATH, "r") as f:
-                schema = yaml.safe_load(f)
-            
-            columns = [list(col.keys())[0] if isinstance(col, dict) else col for col in schema.get("columns", [])]
-            logging.info(f"Schema loaded. Extracted {len(columns)} columns for formatting.")
-
-            if not GOOGLE_SPREAD_SHEET_ID:
-                logging.error("FATAL: GOOGLE_SPREAD_SHEET_ID environment variable is missing.")
-                raise Exception("GOOGLE_SPREAD_SHEET_ID is not configured.")
-
-            logging.info(f"Authenticating with Google Sheets API for Spreadsheet ID is sucessful.")
-            gs_client = self.client_artifact.google_sheet_client
-            spreadsheet = gs_client.open_by_key(GOOGLE_SPREAD_SHEET_ID)
-            sheet_name = DATA_TRANSFORMATION_SHEET_NAME
-            
-            existing_keys = set()
+            mongo_client = None
+            clean_col = None
             try:
-                clean_data_sheet = spreadsheet.worksheet(sheet_name)
-                logging.info(f"Worksheet '{sheet_name}' located successfully.")
-                logging.info("Fetching existing records to check for duplicates.")
-                try:
-                    records = clean_data_sheet.get_all_records()
-                    for r in records:
-                        key = (str(r.get('date', '')), str(r.get('time', '')), str(r.get('from_header', '')), str(r.get('subject', '')))
-                        existing_keys.add(key)
-                except Exception as e:
-                    logging.warning(f"Could not fetch existing records to check for duplicates: {e}")
-            except Exception:
-                logging.info(f"Worksheet '{sheet_name}' not found. Creating new worksheet.")
-                clean_data_sheet = spreadsheet.add_worksheet(title=sheet_name, rows=1000, cols=max(20, len(columns)))
-                clean_data_sheet.update(values=[columns], range_name='A1')
+                logging.info(f"Connecting to MongoDB at {MONGO_DB_URL}")
+                mongo_client = MongoClient(MONGO_DB_URL)
+                db = mongo_client[MONGO_DB_NAME]
+                clean_col = db[MONGO_CLEAN_COLLECTION_NAME]
+            except Exception as e:
+                logging.error(f"Error connecting to MongoDB: {e}")
+                raise MyException(f"MongoDB connection failed: {e}")
 
-            logging.info("Formatting processed data into Google Sheets 2D array structure.")
-            rows_to_append = []
-            for record in processed_emails:
-                key = (str(record.get('date', '')), str(record.get('time', '')), str(record.get('from_header', '')), str(record.get('subject', '')))
-                if key in existing_keys:
-                    continue
-                    
-                row = []
-                for col in columns:
-                    val_str = str(record.get(col, "")) if record.get(col) is not None else ""
-                    if len(val_str) > 49500:
-                        val_str = val_str[:49500] + "... [TRUNCATED]"
-                    row.append(val_str)
-                rows_to_append.append(row)
+            while True:
+                if email_queue:
+                    raw_emails = email_queue.get()
+                    if raw_emails is None:
+                        email_queue.task_done()
+                        break
+                else:
+                    raw_emails = self.ingestion_artifact.ingested_emails if hasattr(self, 'ingestion_artifact') and self.ingestion_artifact else []
+
+                if not raw_emails:
+                    if email_queue:
+                        email_queue.task_done()
+                        continue
+                    else:
+                        break
+
+                logging.info(f"Loaded batch of {len(raw_emails)} raw emails for transformation.")
+                batch_processed = []
+                
+                for index, email_data in enumerate(raw_emails):
+                    # STRICT INGESTION GATE
+                    if not email_data:
+                        logging.warning(f"Record {index} skipped: Invalid payload type passed by ingestion.")
+                        continue
+                        
+                    # Handle both dicts and Pydantic models for backward compatibility
+                    if hasattr(email_data, "model_dump"):
+                        email_data = email_data.model_dump()
+                
+                    # CORE VALIDATION
+                    raw_from = email_data.get("from_header", "")
+                    raw_to = email_data.get("to_header", "")
+                    if not raw_from and not raw_to:
+                        logging.warning(f"Record {index} skipped: Missing core routing headers (From/To).")
+                        continue
+
+                    folder_type = email_data.get("folder_type", "unknown")
+                
+                    # Target header logic kept only for the 'name' extraction
+                    target_header = raw_from if folder_type == "receive" else raw_to
+                    parsed_addresses = getaddresses([target_header])
+                    name = parsed_addresses[0][0] if parsed_addresses and parsed_addresses[0][0] else None
+                
+                    # Clean name if it contains an email or is empty but we have an email
+                    if name and '@' in name:
+                        name = name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
+                    elif not name and parsed_addresses and parsed_addresses[0][1]:
+                        email_str = parsed_addresses[0][1]
+                        if '@' in email_str:
+                            name = email_str.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
+
+                    # STRICT OVERRIDE: Always extract company name from the from_header
+                    from_parsed_addresses = getaddresses([raw_from])
+                    from_emails = [email for _, email in from_parsed_addresses if email and '@' in email]
+                    company_name = self.extract_company_name(from_emails)
+                    if company_name and '@' in company_name:
+                        company_name = company_name.split('@')[0].replace('.', ' ').replace('-', ' ').replace('_', ' ').title()
+                
+                    from_email_only = self.extract_mail_ids(raw_from) or raw_from
+                    to_email_only = self.extract_mail_ids(raw_to) or raw_to
+                
+                    # Collect emails to exclude from body extractions
+                    exclude_list = []
+                    if from_email_only: exclude_list.extend([e.strip() for e in from_email_only.split(',')])
+                    if to_email_only: exclude_list.extend([e.strip() for e in to_email_only.split(',')])
+                
+                    date_formatted, time_formatted = self.parse_date_time(email_data.get("date", ""))
+                
+                    clean_obj = CleanEmail(
+                        id=str(email_data.get("id", "unknown")),
+                        date=date_formatted,
+                        time=time_formatted,
+                        name=name,
+                        company_name=company_name,
+                        from_header=from_email_only,
+                        to_header=to_email_only,
+                        subject=self.clean_subject(email_data.get("subject", "")),
+                        mail_body=self.extract_mail_body(email_data.get("body", "")),
+                        type=folder_type,
+                        contact=self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list),
+                        monitored_email=email_data.get("monitored_email", self.client_artifact.email_account)
+                    )
+                    clean_record = clean_obj.model_dump()
+                    logging.info(f"Cleaned UID {clean_record['id']}")
+                    batch_processed.append(clean_record)
+
             
-            if rows_to_append:
-                logging.info(f"Executing append API call. Pushing {len(rows_to_append)} rows to Google Sheets.")
-                clean_data_sheet.append_rows(rows_to_append)
-                logging.info("Push successful.")
-            else:
-                logging.info("No valid records to append. Skipping API push.")
+                logging.info(f"Batch transformation complete. {len(batch_processed)} out of {len(raw_emails)} emails successfully processed.")
+
+                # Insert into MongoDB
+                batch_ids = [str(doc.get('id', '')) for doc in batch_processed]
+                types = [str(doc.get('type', '')) for doc in batch_processed]
+                
+                existing_docs = clean_col.find({"id": {"$in": batch_ids}, "type": {"$in": types}}, {"id": 1, "type": 1})
+                existing_keys = {
+                    (str(doc.get('id', '')), str(doc.get('type', '')))
+                    for doc in existing_docs
+                }
+
+                docs_to_insert = []
+                for record in batch_processed:
+                    record_id = str(record.get('id', ''))
+                    record_type = str(record.get('type', ''))
+                    key = (record_id, record_type)
+                    
+                    if key in existing_keys:
+                        continue
+                    # Add to local set to prevent duplicates WITHIN the same batch!
+                    existing_keys.add(key)
+                    docs_to_insert.append(record)
+                
+                if docs_to_insert:
+                    logging.info(f"Inserting {len(docs_to_insert)} new clean records to MongoDB '{MONGO_CLEAN_COLLECTION_NAME}'.")
+                    clean_col.insert_many(docs_to_insert)
+                else:
+                    logging.info("No new clean emails to insert into MongoDB in this batch.")
+
+                processed_emails.extend(batch_processed)
+
+                if email_queue:
+                    email_queue.task_done()
+                else:
+                    break
+
+            if mongo_client:
+                mongo_client.close()
 
             logging.info("=== Data Transformation Component Completed Successfully ===")
             return DataTransformationArtifact(processed_emails=processed_emails)
 
         except Exception as e:
-            # logging.error(f"CRITICAL FAILURE in Data Transformation: {str(e)}")
-            raise MyException(f"Error occurred during Data Transformation: {e}", exc_info=True)
+            raise MyException(f"Error occurred during Data Transformation: {e}")

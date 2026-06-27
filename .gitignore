@@ -219,8 +219,11 @@ __marimo__/
 
 # credentials
 credentials/
-backend/credentials/
+backend/credentitals/
+
 
 # Artifacts
 Email-extraction/artifacts
 artifacts/
+logs/
+

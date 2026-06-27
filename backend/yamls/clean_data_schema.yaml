@@ -9,3 +9,4 @@ columns:
   - subject : string
   - mail_body : string
   - contact : string
+  - monitored_email : string

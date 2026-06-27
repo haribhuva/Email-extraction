@@ -7,7 +7,7 @@ from from_root import from_root
 
 _LOG_DIR = "logs"
 _LOG_FILE = f"{datetime.now().strftime('%d_%m_%Y_%H_%M_%S')}.log"
-_MAX_LOG_SIZE = 5 * 1024 * 1024  # 5 MB
+_MAX_LOG_SIZE = 5000000 * 1024 * 1024  # 5 MB
 _BACKUP_COUNT = 3
 
 _log_dir_path = os.path.join(from_root(), _LOG_DIR)

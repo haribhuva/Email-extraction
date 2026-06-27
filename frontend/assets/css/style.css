@@ -1,0 +1,247 @@
+/* ==========================================================================
+   MailLens Custom Styles (Pristine White Mode)
+   ========================================================================== */
+
+/* Theming Variables */
+:root {
+    /* Pristine White Theme */
+    --bs-body-font-family: 'Inter', sans-serif;
+    
+    --bg-app: #f9fafb; /* Lighter background for the app */
+    --bg-panel: #ffffff; /* Crisp white for cards/panels */
+    --bg-app-header: rgba(255, 255, 255, 0.9);
+    --text-primary: #111827; /* Darker gray for clear text */
+    --text-muted: #6b7280;
+    
+    --primary-color: #0ea5e9; /* Light Blue / Sky Blue */
+    --primary-hover: #0284c7;
+    
+    --border-color: #e5e7eb;
+    
+    --sidebar-bg: #ffffff; /* Make sidebar white to match the clean aesthetic */
+    --sidebar-text: #374151;
+    --sidebar-active-bg: #f3f4f6;
+    --sidebar-active-text: #0ea5e9;
+}
+
+/* Base Styles */
+body {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--bs-body-font-family);
+}
+
+.bg-app { background-color: var(--bg-app); }
+.bg-panel { background-color: var(--bg-panel); color: var(--text-primary); }
+.bg-app-header { background-color: var(--bg-app-header); }
+
+.text-muted { color: var(--text-muted) !important; }
+.border-bottom { border-color: var(--border-color) !important; }
+
+/* Buttons */
+.btn-primary {
+    background-color: var(--primary-color);
+    border-color: var(--primary-color);
+    color: white;
+}
+.btn-primary:hover {
+    background-color: var(--primary-hover);
+    border-color: var(--primary-hover);
+    color: white;
+}
+.btn-outline-primary {
+    color: var(--primary-color);
+    border-color: var(--primary-color);
+}
+.btn-outline-primary:hover {
+    background-color: var(--primary-color);
+    border-color: var(--primary-color);
+    color: white;
+}
+
+/* Glassmorphism & Blurs */
+.backdrop-blur {
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+.glass-panel {
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.05);
+}
+
+/* Background Orbs for Login */
+.background-orbs {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    z-index: -1;
+    top: 0; left: 0;
+    background: #f0fdfa; /* subtle teal tint background */
+}
+.orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(100px);
+    opacity: 0.8;
+}
+.orb-1 {
+    width: 500px; height: 500px;
+    background: #0ea5e9; /* Sky blue */
+    top: -150px; left: -150px;
+}
+.orb-2 {
+    width: 400px; height: 400px;
+    background: #2dd4bf; /* Teal */
+    bottom: -100px; right: -100px;
+}
+
+/* Sidebar */
+.sidebar {
+    background-color: var(--sidebar-bg) !important;
+    border-right: 1px solid var(--border-color);
+    color: var(--sidebar-text) !important;
+}
+.sidebar .text-white {
+    color: var(--sidebar-text) !important;
+}
+.sidebar .nav-menu-link {
+    color: var(--sidebar-text) !important;
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+.sidebar .nav-menu-link:hover {
+    background-color: var(--sidebar-active-bg) !important;
+    color: var(--sidebar-active-text) !important;
+}
+.sidebar .nav-menu-link.active {
+    background-color: var(--sidebar-active-bg) !important;
+    color: var(--sidebar-active-text) !important;
+    font-weight: 600;
+}
+.sidebar .dropdown-menu {
+    background-color: var(--bg-panel);
+}
+.sidebar .dropdown-item {
+    color: var(--text-primary);
+}
+.sidebar .dropdown-item:hover {
+    background-color: var(--sidebar-active-bg);
+}
+
+/* Cards & Panels */
+.card {
+    background-color: var(--bg-panel);
+    border: 1px solid var(--border-color) !important;
+}
+
+/* Inputs & Form Controls */
+.form-control, .form-select {
+    background-color: var(--bg-app);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
+.form-control:focus, .form-select:focus {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 0.25rem rgba(14, 165, 233, 0.25);
+}
+.input-group-text {
+    border-color: var(--border-color);
+    background-color: var(--bg-app);
+}
+
+/* Tables */
+.custom-table {
+    color: var(--text-primary);
+}
+.custom-table thead th {
+    border-bottom: 1px solid var(--border-color);
+    background-color: var(--bg-app);
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+.custom-table tbody tr {
+    transition: background-color 0.2s ease;
+}
+.custom-table tbody td {
+    border-bottom: 1px solid var(--border-color);
+    vertical-align: middle;
+}
+.custom-table tbody tr:hover {
+    background-color: rgba(14, 165, 233, 0.05); /* very light sky blue */
+}
+
+/* Avatars */
+.avatar-circle {
+    width: 40px; height: 40px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+}
+
+/* Offcanvas Overlay */
+.offcanvas {
+    background-color: var(--bg-panel);
+    color: var(--text-primary);
+    border-left: 1px solid var(--border-color);
+}
+.offcanvas-header {
+    border-bottom-color: var(--border-color) !important;
+}
+
+/* Accordion */
+.custom-accordion .accordion-item {
+    background-color: transparent;
+    border-color: var(--border-color);
+}
+.custom-accordion .accordion-button {
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+}
+.custom-accordion .accordion-button:not(.collapsed) {
+    background-color: rgba(14, 165, 233, 0.05);
+    color: var(--primary-color);
+    box-shadow: none;
+}
+
+/* Utilities */
+.transition-all {
+    transition: all 0.3s ease;
+}
+.cursor-pointer {
+    cursor: pointer;
+}
+
+/* Dark Mode Overrides */
+[data-bs-theme="dark"] {
+    --bg-app: #121212;
+    --bg-panel: #1e1e1e;
+    --bg-app-header: rgba(30, 30, 30, 0.9);
+    --text-primary: #f9fafb;
+    --text-muted: #9ca3af;
+    --border-color: #374151;
+    --sidebar-bg: #1e1e1e;
+    --sidebar-text: #d1d5db;
+    --sidebar-active-bg: #374151;
+    --sidebar-active-text: #38bdf8;
+}
+
+[data-bs-theme="dark"] .bg-white { background-color: var(--bg-panel) !important; color: var(--text-primary) !important; }
+[data-bs-theme="dark"] .text-dark { color: var(--text-primary) !important; }
+[data-bs-theme="dark"] .border-primary-subtle { border-color: #0369a1 !important; }
+[data-bs-theme="dark"] .bg-primary-subtle { background-color: rgba(14, 165, 233, 0.1) !important; color: #38bdf8 !important; }
+[data-bs-theme="dark"] .btn-light { background-color: #374151; border-color: #374151; color: #f9fafb; }
+[data-bs-theme="dark"] .btn-light:hover { background-color: #4b5563; border-color: #4b5563; color: white; }
+[data-bs-theme="dark"] .text-muted { color: var(--text-muted) !important; }
+[data-bs-theme="dark"] table.table { color: var(--text-primary); }
+.hover-bg-light:hover { background-color: rgba(14, 165, 233, 0.05); }
