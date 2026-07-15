@@ -89,5 +89,17 @@ const api = {
         return this._fetchJSON(`/emails/${encodeURIComponent(email)}/thread?subject=${encodeURIComponent(subject)}`, {
             headers: this.getHeaders()
         });
+    },
+
+    async getDirectoryContacts(viewMode = 'mail') {
+        return this._fetchJSON(`/directory?view_by=${encodeURIComponent(viewMode)}`, {
+            headers: this.getHeaders()
+        });
+    },
+
+    async getContactBook() {
+        return this._fetchJSON('/contact-book', {
+            headers: this.getHeaders()
+        });
     }
 };

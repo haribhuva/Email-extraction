@@ -21,6 +21,7 @@ from backend.constants import (
     MONGO_DB_NAME,
     MONGO_CLEAN_COLLECTION_NAME,
     MONGO_MONITORED_COLLECTION_NAME,
+    MONGO_CONTACTS_COLLECTION,
 )
 
 # pyrefly: ignore [missing-import]
@@ -55,6 +56,7 @@ client = MongoClient(MONGO_DB_URL)
 db = client["EmailDB"]
 clean_col = db[MONGO_CLEAN_COLLECTION_NAME]
 monitored_col = db[MONGO_MONITORED_COLLECTION_NAME]
+contacts_col = db[MONGO_CONTACTS_COLLECTION]
 
 # Pydantic Models
 class LoginRequest(BaseModel):
@@ -433,7 +435,111 @@ async def get_overview(authorization: str = Header(None)):
     
     return {
         "total_emails": total_emails,
-        "total_threads": unique_subjects
+        "total_threads": unique_subjects,
+        "total_contacts": contacts_col.count_documents(match_cond)
+    }
+
+@app.get("/api/directory")
+async def get_directory(
+    authorization: str = Header(None)
+):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    user_email = authorization.split(" ")[1]
+    
+    pipeline = [
+        # O(log N) index scan if monitored_email is indexed
+        { "$match": { 
+            "monitored_email": user_email, 
+            "mail_body": { "$exists": True, "$ne": "", "$type": "string" } 
+        }},
+        # Group by Subject and collect the latest mail body to prevent memory limit errors
+        { "$group": {
+            "_id": "$subject",
+            "date": { "$last": "$date" },
+            "time": { "$last": "$time" },
+            "from_header": { "$last": "$from_header" },
+            "name": { "$last": "$name" },
+            "last_body": { "$last": "$mail_body" }
+        }},
+        # Project the final shape
+        { "$project": {
+            "_id": 0,
+            "subject": "$_id",
+            "date": 1,
+            "time": 1,
+            "from_header": 1,
+            "name": 1,
+            "mail_bodies": ["$last_body"]
+        }},
+        # Sort by date descending
+        { "$sort": { "date": -1, "time": -1 } }
+    ]
+    
+    results = list(clean_col.aggregate(pipeline))
+    
+    # Also ensure there is an index on monitored_email for O(log N) performance
+    try:
+        clean_col.create_index("monitored_email")
+    except:
+        pass
+    
+    return results
+
+@app.get("/api/contact-book")
+async def get_contact_book(authorization: str = Header(None)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    
+    user_email = authorization.split(" ")[1]
+    
+    user = monitored_col.find_one({"email": user_email})
+    owner_name = user.get("name", user_email.split('@')[0]) if user else user_email.split('@')[0]
+    
+    pipeline = [
+        { "$match": { "monitored_email": user_email } },
+        { "$group": {
+            "_id": {
+                "from_header": "$from_header",
+                "to_header": "$to_header"
+            },
+            "count": { "$sum": 1 },
+            "last_body": { "$last": "$mail_body" },
+            "name": { "$last": "$name" }
+        }},
+        { "$sort": { "count": -1 } },
+        { "$project": {
+            "_id": 0,
+            "from_header": "$_id.from_header",
+            "to_header": "$_id.to_header",
+            "count": 1,
+            "mail_bodies": ["$last_body"],
+            "name": 1
+        }}
+    ]
+    
+    results = list(clean_col.aggregate(pipeline))
+    
+    # Format the data for the UI
+    interactions = []
+    for item in results:
+        # Default to 'Unknown' if headers are missing
+        from_val = item.get("from_header", "") or "Unknown"
+        to_val = item.get("to_header", "") or "Unknown"
+        
+        # Clean up some common noise if you want, but for now just pass as is
+        interactions.append({
+            "from": from_val,
+            "to": to_val,
+            "count": item.get("count", 0),
+            "mail_bodies": item.get("mail_bodies", []),
+            "name": item.get("name", "")
+        })
+        
+    return {
+        "owner": owner_name,
+        "interactions": interactions
     }
 
 # Mount the frontend directory to serve static files

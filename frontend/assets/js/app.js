@@ -64,6 +64,10 @@ const app = {
                 ui.loadEmails();
             } else if(sectionId === 'overview-section') {
                 ui.loadOverview();
+            } else if(sectionId === 'directory-section') {
+                ui.loadDirectory();
+            } else if(sectionId === 'contact-book-section') {
+                ui.loadContactBook();
             }
         }
     }

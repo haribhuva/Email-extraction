@@ -3,6 +3,7 @@ import re
 import sys
 import yaml
 import phonenumbers
+from datetime import datetime
 from email.utils import getaddresses, parsedate_to_datetime
 from phonenumbers import PhoneNumberMatcher, PhoneNumberFormat, is_valid_number, Leniency
 from dateutil import parser as date_parser
@@ -11,11 +12,15 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 from backend.logger import logging
 from backend.exception import MyException
 from backend.entity.config_entity import DataTransformationConfig
-from backend.entity.schema import CleanEmail
+from backend.entity.schema import CleanEmail, CleanWithContactEmail, Contact
 from pydantic import BaseModel
 from backend.entity.artifact_entity import DataIngestionArtifact, DataTransformationArtifact, ClientEstablishmentArtifact
-from backend.constants import CLEAN_DATA_SCHEMA_FILE_PATH, MONGO_DB_URL, MONGO_DB_NAME, MONGO_CLEAN_COLLECTION_NAME
-from pymongo import MongoClient
+from backend.constants import (
+    CLEAN_DATA_SCHEMA_FILE_PATH, MONGO_DB_URL, MONGO_DB_NAME,
+    MONGO_CLEAN_COLLECTION_NAME, MONGO_CLEAN_WITH_CONTACT_COLLECTION,
+    MONGO_CONTACTS_COLLECTION,
+)
+from pymongo import MongoClient, UpdateOne
 
 # logger = logging.getLogger("data_transformation")
 
@@ -118,6 +123,102 @@ class DataTransformationComponent:
                 
         return None
 
+    def extract_role(self, text: str) -> str | None:
+        """Extract a professional role/title from email body or signature."""
+        if not text:
+            return None
+        
+        # Common role/title patterns in email signatures and bodies
+        role_patterns = [
+            # Explicit designation labels
+            r'(?:designation|title|position|role)\s*[:\-\|]\s*([A-Z][a-zA-Z\s&/,\-]{2,40})',
+            # After name + phone pattern (from lead data like your screenshot)
+            r'(?:\+?\d{10,14})\s+[A-Za-z]+\s+((?:doctor|engineer|manager|director|ceo|cto|cfo|coo|founder|co-founder|professor|lecturer|teacher|advocate|lawyer|consultant|analyst|designer|developer|architect|accountant|officer|executive|president|vp|head|lead|chief|sr\.?|senior|junior|jr\.?|assistant|associate)[a-zA-Z\s]*)',
+            # Title after city/location pattern
+            r'(?:Dholpur|Udaipur|Jaipur|Delhi|Mumbai|Bangalore|Chennai|Kolkata|Hyderabad|Pune|Ahmedabad|Surat|Lucknow|Bhilwara|Jodhpur|Kota|Ajmer|Bikaner|Alwar)\s+((?:doctor|engineer|manager|director|business(?:wo)?man|business(?:wo)?men|advocate|lawyer|consultant|analyst|lecturer|professor|teacher|accountant|banker|bank\s+manager)[a-zA-Z\s]*)',
+        ]
+        
+        for pattern in role_patterns:
+            match = re.search(pattern, text, re.IGNORECASE)
+            if match:
+                role = match.group(1).strip().rstrip(',.')
+                # Validate: role should be reasonable length and not look like junk
+                if 2 < len(role) < 50 and not re.match(r'^\d+$', role):
+                    return role.title()
+        
+        return None
+
+    def parse_date_to_datetime(self, date_str: str) -> datetime | None:
+        """Parse a raw date string into a proper datetime object."""
+        if not date_str:
+            return None
+        try:
+            return parsedate_to_datetime(date_str)
+        except Exception:
+            try:
+                return date_parser.parse(date_str)
+            except Exception:
+                return None
+
+    def upsert_contacts(self, contacts_col, contact_emails: list, monitored_email: str,
+                        name: str = None, company_name: str = None,
+                        phones: list = None, role: str = None,
+                        email_date: datetime = None):
+        """UPSERT contacts into the Contacts collection.
+        
+        For each contact email:
+        - If new: insert with all available data
+        - If exists: update name/company only if better data found,
+                     append new phones, update last_seen
+        """
+        if not contact_emails:
+            return
+        
+        ops = []
+        for contact_email in contact_emails:
+            contact_email = contact_email.strip().lower()
+            if not contact_email or '@' not in contact_email:
+                continue
+            
+            update_doc = {
+                "$setOnInsert": {
+                    "email": contact_email,
+                    "monitored_email": monitored_email,
+                    "first_seen": email_date,
+                    "phones": [],
+                },
+            }
+            
+            # Build $set for fields that should be updated if better data exists
+            set_fields = {}
+            if name:
+                set_fields["name"] = name
+            if company_name:
+                set_fields["company_name"] = company_name
+            if role:
+                set_fields["role"] = role
+            if email_date:
+                set_fields["last_seen"] = email_date
+            
+            if set_fields:
+                update_doc["$set"] = set_fields
+            
+            # Append new phones without duplicates
+            if phones:
+                update_doc["$addToSet"] = {"phones": {"$each": phones}}
+            
+            ops.append(UpdateOne(
+                {"email": contact_email, "monitored_email": monitored_email},
+                update_doc,
+                upsert=True
+            ))
+        
+        if ops:
+            try:
+                contacts_col.bulk_write(ops, ordered=False)
+            except Exception as e:
+                logging.warning(f"Contact UPSERT warning: {e}")
+
     def extract_mail_ids(self, header_string: str) -> str | None:
         if not header_string:
             return None
@@ -189,8 +290,11 @@ class DataTransformationComponent:
         # Clean email history
         clean_text = self.get_latest_reply(clean_text)
         
-        # Collapse whitespace into single line spaces
-        return re.sub(r'\s+', ' ', clean_text).strip()
+        # Collapse horizontal whitespace into single spaces, but preserve newlines
+        clean_text = re.sub(r'[ \t\r\f\v]+', ' ', clean_text)
+        # Remove extra newlines (more than 2)
+        clean_text = re.sub(r'\n{3,}', '\n\n', clean_text)
+        return clean_text.strip()
 
     def clean_subject(self, subject: str) -> str:
         if not subject:
@@ -207,11 +311,15 @@ class DataTransformationComponent:
             
             mongo_client = None
             clean_col = None
+            cwc_col = None
+            contacts_col = None
             try:
                 logging.info(f"Connecting to MongoDB at {MONGO_DB_URL}")
                 mongo_client = MongoClient(MONGO_DB_URL)
                 db = mongo_client[MONGO_DB_NAME]
                 clean_col = db[MONGO_CLEAN_COLLECTION_NAME]
+                cwc_col = db[MONGO_CLEAN_WITH_CONTACT_COLLECTION]
+                contacts_col = db[MONGO_CONTACTS_COLLECTION]
             except Exception as e:
                 logging.error(f"Error connecting to MongoDB: {e}")
                 raise MyException(f"MongoDB connection failed: {e}")
@@ -234,6 +342,7 @@ class DataTransformationComponent:
 
                 logging.info(f"Loaded batch of {len(raw_emails)} raw emails for transformation.")
                 batch_processed = []
+                batch_new_schema = []  # For clean_with_contact collection
                 
                 for index, email_data in enumerate(raw_emails):
                     # STRICT INGESTION GATE
@@ -283,29 +392,83 @@ class DataTransformationComponent:
                     if to_email_only: exclude_list.extend([e.strip() for e in to_email_only.split(',')])
                 
                     date_formatted, time_formatted = self.parse_date_time(email_data.get("date", ""))
-                
+
+                    raw_body = email_data.get("body", "")
+                    cleaned_body = self.extract_mail_body(raw_body)
+                    cleaned_subject = self.clean_subject(email_data.get("subject", ""))
+                    monitored_email = email_data.get("monitored_email", self.client_artifact.email_account)
+                    msg_id = str(email_data.get("id", "unknown"))
+
+                    phone_str = self.extract_phone_number(raw_body, exclude_emails=exclude_list)
+
+                    # ── OLD SCHEMA (Clean_data — backwards compatibility) ──
                     clean_obj = CleanEmail(
-                        id=str(email_data.get("id", "unknown")),
+                        id=msg_id,
                         date=date_formatted,
                         time=time_formatted,
                         name=name,
                         company_name=company_name,
                         from_header=from_email_only,
                         to_header=to_email_only,
-                        subject=self.clean_subject(email_data.get("subject", "")),
-                        mail_body=self.extract_mail_body(email_data.get("body", "")),
+                        subject=cleaned_subject,
+                        mail_body=cleaned_body,
                         type=folder_type,
-                        contact=self.extract_phone_number(email_data.get("body", ""), exclude_emails=exclude_list),
-                        monitored_email=email_data.get("monitored_email", self.client_artifact.email_account)
+                        contact=phone_str,
+                        monitored_email=monitored_email
                     )
                     clean_record = clean_obj.model_dump()
                     logging.info(f"Cleaned UID {clean_record['id']}")
                     batch_processed.append(clean_record)
 
+                    # ── NEW SCHEMA (clean_with_contact) ──
+                    # Parse date into proper datetime
+                    email_datetime = self.parse_date_to_datetime(email_data.get("date", ""))
+
+                    # Build involved_contacts: all email addresses except the monitored one
+                    monitored_lower = monitored_email.lower()
+                    all_from = [e.strip().lower() for e in from_email_only.split(',') if e.strip() and '@' in e.strip()]
+                    all_to = [e.strip().lower() for e in to_email_only.split(',') if e.strip() and '@' in e.strip()]
+                    involved = list(set(
+                        addr for addr in (all_from + all_to)
+                        if addr != monitored_lower
+                    ))
+
+                    cwc_obj = CleanWithContactEmail(
+                        message_id=msg_id,
+                        subject=cleaned_subject,
+                        from_header=from_email_only,
+                        to_header=to_email_only,
+                        body=cleaned_body,
+                        date=email_datetime,
+                        involved_contacts=involved,
+                        folder_type=folder_type,
+                        monitored_email=monitored_email,
+                        contact_number=phone_str
+                    )
+                    batch_new_schema.append(cwc_obj.model_dump())
+
+                    # ── UPSERT CONTACTS ──
+                    # Extract phones from body
+                    phone_list = [p.strip() for p in (phone_str or "").split(',') if p.strip() and '@' not in p.strip()]
+                    
+                    # Extract role from body
+                    role = self.extract_role(cleaned_body)
+
+                    self.upsert_contacts(
+                        contacts_col=contacts_col,
+                        contact_emails=involved,
+                        monitored_email=monitored_email,
+                        name=name,
+                        company_name=company_name,
+                        phones=phone_list,
+                        role=role,
+                        email_date=email_datetime
+                    )
+
             
                 logging.info(f"Batch transformation complete. {len(batch_processed)} out of {len(raw_emails)} emails successfully processed.")
 
-                # Insert into MongoDB
+                # ── INSERT INTO OLD Clean_data ──
                 batch_ids = [str(doc.get('id', '')) for doc in batch_processed]
                 types = [str(doc.get('type', '')) for doc in batch_processed]
                 
@@ -323,7 +486,6 @@ class DataTransformationComponent:
                     
                     if key in existing_keys:
                         continue
-                    # Add to local set to prevent duplicates WITHIN the same batch!
                     existing_keys.add(key)
                     docs_to_insert.append(record)
                 
@@ -332,6 +494,33 @@ class DataTransformationComponent:
                     clean_col.insert_many(docs_to_insert)
                 else:
                     logging.info("No new clean emails to insert into MongoDB in this batch.")
+
+                # ── INSERT INTO NEW clean_with_contact ──
+                cwc_ids = [str(doc.get('message_id', '')) for doc in batch_new_schema]
+                cwc_types = [str(doc.get('folder_type', '')) for doc in batch_new_schema]
+                
+                existing_cwc = cwc_col.find(
+                    {"message_id": {"$in": cwc_ids}, "folder_type": {"$in": cwc_types}},
+                    {"message_id": 1, "folder_type": 1}
+                )
+                existing_cwc_keys = {
+                    (str(doc.get('message_id', '')), str(doc.get('folder_type', '')))
+                    for doc in existing_cwc
+                }
+
+                cwc_to_insert = []
+                for record in batch_new_schema:
+                    key = (str(record.get('message_id', '')), str(record.get('folder_type', '')))
+                    if key in existing_cwc_keys:
+                        continue
+                    existing_cwc_keys.add(key)
+                    cwc_to_insert.append(record)
+                
+                if cwc_to_insert:
+                    logging.info(f"Inserting {len(cwc_to_insert)} new records to MongoDB '{MONGO_CLEAN_WITH_CONTACT_COLLECTION}'.")
+                    cwc_col.insert_many(cwc_to_insert)
+                else:
+                    logging.info(f"No new records to insert into '{MONGO_CLEAN_WITH_CONTACT_COLLECTION}' in this batch.")
 
                 processed_emails.extend(batch_processed)
 

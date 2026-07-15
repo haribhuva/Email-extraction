@@ -26,6 +26,8 @@ from backend.constants import (
     MONGO_RAW_COLLECTION_NAME,
     MONGO_CLEAN_COLLECTION_NAME,
     MONGO_MONITORED_COLLECTION_NAME,
+    MONGO_CLEAN_WITH_CONTACT_COLLECTION,
+    MONGO_CONTACTS_COLLECTION,
 )
 from backend.logger import logging
 
@@ -51,11 +53,14 @@ def setup_database():
     monitored_col = db[MONGO_MONITORED_COLLECTION_NAME]
 
     # Unique index on email_id — prevents duplicate monitored addresses
-    monitored_col.create_index(
-        [("email_id", ASCENDING)],
-        unique=True,
-        name="unique_email_id",
-    )
+    try:
+        monitored_col.create_index(
+            [("email_id", ASCENDING)],
+            unique=True,
+            name="unique_email_id",
+        )
+    except Exception as e:
+        logging.warning(f"Could not create unique index on monitored_emails: {e}")
     logging.info("Ensured unique index on monitored_emails.email_id")
 
     # Seed with the current EMAIL_ACCOUNT if not already present
@@ -164,6 +169,104 @@ def setup_database():
     clean_col.create_index([("to_header", ASCENDING)], name="idx_clean_to")
     clean_col.create_index([("date", -1)], name="idx_clean_date_desc")
     logging.info(f"Ensured indexes on {MONGO_CLEAN_COLLECTION_NAME}")
+
+    # ── 4. clean_with_contact collection (New Schema) ───────────────
+    if MONGO_CLEAN_WITH_CONTACT_COLLECTION not in existing_collections:
+        db.create_collection(MONGO_CLEAN_WITH_CONTACT_COLLECTION)
+        logging.info(f"Created collection: {MONGO_CLEAN_WITH_CONTACT_COLLECTION}")
+    else:
+        logging.info(f"Collection '{MONGO_CLEAN_WITH_CONTACT_COLLECTION}' already exists.")
+
+    cwc_col = db[MONGO_CLEAN_WITH_CONTACT_COLLECTION]
+
+    cwc_validator = {
+        "$jsonSchema": {
+            "bsonType": "object",
+            "required": ["message_id", "from_header", "to_header", "monitored_email"],
+            "properties": {
+                "message_id": {"bsonType": "string", "description": "Gmail API message ID"},
+                "subject": {"bsonType": "string", "description": "Cleaned subject"},
+                "from_header": {"bsonType": "string", "description": "Sender email(s)"},
+                "to_header": {"bsonType": "string", "description": "Recipient email(s)"},
+                "body": {"bsonType": "string", "description": "Cleaned email body"},
+                "date": {"bsonType": ["date", "null"], "description": "Email datetime"},
+                "involved_contacts": {
+                    "bsonType": "array",
+                    "items": {"bsonType": "string"},
+                    "description": "Email addresses of non-monitored participants",
+                },
+                "folder_type": {
+                    "bsonType": "string",
+                    "enum": ["receive", "send"],
+                    "description": "Email direction",
+                },
+                "monitored_email": {"bsonType": "string", "description": "Owner account"},
+            },
+        }
+    }
+
+    try:
+        db.command("collMod", MONGO_CLEAN_WITH_CONTACT_COLLECTION, validator=cwc_validator)
+        logging.info(f"Applied JSON Schema validation to {MONGO_CLEAN_WITH_CONTACT_COLLECTION}")
+    except OperationFailure as e:
+        logging.warning(f"Could not apply validation to {MONGO_CLEAN_WITH_CONTACT_COLLECTION}: {e}")
+
+    # Deduplication index: message_id + folder_type must be unique
+    cwc_col.create_index(
+        [("message_id", ASCENDING), ("folder_type", ASCENDING)],
+        unique=True,
+        name="idx_cwc_dedup",
+    )
+    # Performance indexes
+    cwc_col.create_index([("monitored_email", ASCENDING), ("date", -1)], name="idx_cwc_user_date")
+    cwc_col.create_index([("involved_contacts", ASCENDING)], name="idx_cwc_contacts")
+    cwc_col.create_index([("subject", ASCENDING)], name="idx_cwc_subject")
+    logging.info(f"Ensured indexes on {MONGO_CLEAN_WITH_CONTACT_COLLECTION}")
+
+    # ── 5. Contacts collection ──────────────────────────────────────
+    if MONGO_CONTACTS_COLLECTION not in existing_collections:
+        db.create_collection(MONGO_CONTACTS_COLLECTION)
+        logging.info(f"Created collection: {MONGO_CONTACTS_COLLECTION}")
+    else:
+        logging.info(f"Collection '{MONGO_CONTACTS_COLLECTION}' already exists.")
+
+    contacts_col = db[MONGO_CONTACTS_COLLECTION]
+
+    contacts_validator = {
+        "$jsonSchema": {
+            "bsonType": "object",
+            "required": ["email", "monitored_email"],
+            "properties": {
+                "email": {"bsonType": "string", "description": "Contact email address"},
+                "monitored_email": {"bsonType": "string", "description": "Owner account scope"},
+                "name": {"bsonType": ["string", "null"], "description": "Contact name"},
+                "company_name": {"bsonType": ["string", "null"], "description": "Derived company"},
+                "phones": {
+                    "bsonType": "array",
+                    "items": {"bsonType": "string"},
+                    "description": "Phone numbers discovered across emails",
+                },
+                "role": {"bsonType": ["string", "null"], "description": "Contact role/title"},
+                "first_seen": {"bsonType": ["date", "null"], "description": "First interaction date"},
+                "last_seen": {"bsonType": ["date", "null"], "description": "Last interaction date"},
+            },
+        }
+    }
+
+    try:
+        db.command("collMod", MONGO_CONTACTS_COLLECTION, validator=contacts_validator)
+        logging.info(f"Applied JSON Schema validation to {MONGO_CONTACTS_COLLECTION}")
+    except OperationFailure as e:
+        logging.warning(f"Could not apply validation to {MONGO_CONTACTS_COLLECTION}: {e}")
+
+    # Unique compound index: one contact entry per monitored account
+    contacts_col.create_index(
+        [("email", ASCENDING), ("monitored_email", ASCENDING)],
+        unique=True,
+        name="idx_contacts_unique",
+    )
+    contacts_col.create_index([("monitored_email", ASCENDING)], name="idx_contacts_owner")
+    logging.info(f"Ensured indexes on {MONGO_CONTACTS_COLLECTION}")
 
     # ── Summary ─────────────────────────────────────────────────────
     print("\n" + "=" * 60)
