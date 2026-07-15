@@ -1,49 +1,576 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Email Extraction Pipeline</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <title>MailLens - Email Analytics Dashboard</title>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Bootstrap Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/animations.css">
 </head>
-<body>
-    <div class="background-orbs">
-        <div class="orb orb-1"></div>
-        <div class="orb orb-2"></div>
-    </div>
 
-    <div class="container glass-panel">
-        <header>
-            <div class="icon-wrapper">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M22 6C22 4.9 21.1 4 20 4H4C2.9 4 2 4.9 2 6V18C2 19.1 2.9 20 4 20H20C21.1 20 22 19.1 22 18V6ZM20 6L12 11L4 6H20ZM20 18H4V8L12 13L20 8V18Z" fill="currentColor"/>
-                </svg>
-            </div>
-            <h1>Email Extraction Pipeline</h1>
-            <p>Automated extraction & synchronization to Google Sheets.</p>
-        </header>
+<body data-theme="light">
+    <!-- App Container -->
+    <div id="app-container">
 
-        <div class="status-panel">
-            <div class="status-indicator">
-                <div id="status-dot" class="dot idle"></div>
-                <span id="status-text">System Idle</span>
+        <!-- ========================================== -->
+        <!-- LOGIN VIEW                                 -->
+        <!-- ========================================== -->
+        <div id="login-view" class="view-section active">
+            <div class="login-wrapper d-flex align-items-center justify-content-center vh-100">
+                <div class="background-orbs">
+                    <div class="orb orb-1"></div>
+                    <div class="orb orb-2"></div>
+                </div>
+                <div class="login-card glass-panel p-5 rounded-4 shadow-lg text-center"
+                    style="max-width: 400px; width: 100%;">
+                    <div class="mb-4">
+                        <i class="bi bi-envelope-paper-fill text-primary" style="font-size: 3rem;"></i>
+                        <h2 class="mt-2 fw-bold">MailLens</h2>
+                        <p class="text-muted">Welcome back. Please sign in.</p>
+                    </div>
+                    <form id="login-form">
+                        <div class="form-floating mb-3">
+                            <input type="email" class="form-control bg-transparent" id="loginEmail"
+                                placeholder="name@example.com" required>
+                            <label for="loginEmail">Email address</label>
+                        </div>
+                        <div class="form-floating mb-4">
+                            <input type="password" class="form-control bg-transparent" id="loginPassword"
+                                placeholder="Password" required>
+                            <label for="loginPassword">Password</label>
+                        </div>
+                        <button class="btn btn-primary w-100 py-2 rounded-3 fw-semibold" type="submit">Sign In</button>
+                        <div class="mt-3 text-center">
+                            <small class="text-muted">First time here? <a href="#"
+                                    onclick="app.switchView('setup-view')" class="text-decoration-none fw-semibold">Sign
+                                    Up</a></small>
+                        </div>
+                    </form>
+                </div>
             </div>
-            <button id="run-btn" class="primary-btn">
-                <span class="btn-text">Start Extraction</span>
-                <span class="loader hidden"></span>
-            </button>
-            <button id="run-half-btn" class="primary-btn half-btn">
-                <span class="btn-text">Re-Transform &amp; Sync</span>
-                <span class="loader hidden"></span>
-            </button>
         </div>
 
-        <div id="message-board" class="message-board hidden">
-            <p id="message-text"></p>
+        <!-- ========================================== -->
+        <!-- SETUP VIEW                                 -->
+        <!-- ========================================== -->
+        <div id="setup-view" class="view-section d-none">
+            <div class="login-wrapper d-flex align-items-center justify-content-center vh-100">
+                <div class="background-orbs">
+                    <div class="orb orb-1"></div>
+                    <div class="orb orb-2"></div>
+                </div>
+                <div class="login-card glass-panel p-5 rounded-4 shadow-lg text-center"
+                    style="max-width: 400px; width: 100%;">
+                    <div class="mb-4">
+                        <i class="bi bi-shield-lock-fill text-primary" style="font-size: 3rem;"></i>
+                        <h2 class="mt-2 fw-bold">First Time Setup</h2>
+                        <p class="text-muted">Create a secure password.</p>
+                    </div>
+                    <form id="setup-form">
+                        <div class="form-floating mb-3">
+                            <input type="email" class="form-control bg-transparent" id="setupEmail"
+                                placeholder="name@example.com" required>
+                            <label for="setupEmail">Email address</label>
+                        </div>
+                        <div class="form-floating mb-3">
+                            <input type="password" class="form-control bg-transparent" id="setupPassword"
+                                placeholder="New Password" required>
+                            <label for="setupPassword">New Password</label>
+                        </div>
+                        <div class="form-floating mb-4">
+                            <input type="password" class="form-control bg-transparent" id="setupConfirmPassword"
+                                placeholder="Confirm Password" required>
+                            <label for="setupConfirmPassword">Confirm Password</label>
+                        </div>
+                        <button class="btn btn-primary w-100 py-2 rounded-3 fw-semibold" type="submit">Set
+                            Password</button>
+                        <div class="mt-3 text-center">
+                            <small class="text-muted">Already have a password? <a href="#"
+                                    onclick="app.switchView('login-view')" class="text-decoration-none fw-semibold">Sign
+                                    In</a></small>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- DASHBOARD VIEW                             -->
+        <!-- ========================================== -->
+        <div id="dashboard-view" class="view-section d-none">
+            <div class="d-flex vh-100 overflow-hidden">
+
+                <!-- Sidebar -->
+                <aside class="sidebar bg-dark text-white d-flex flex-column p-3 transition-all" style="width: 260px;">
+                    <div class="d-flex align-items-center mb-4 ps-2">
+                        <i class="bi bi-envelope-paper-fill text-primary me-2 fs-4"></i>
+                        <span class="fs-5 fw-bold">MailLens</span>
+                        <small class="ms-1 text-muted">Console</small>
+                    </div>
+
+                    <!-- <button class="btn btn-primary rounded-pill mb-4 w-100 text-start shadow-sm d-flex align-items-center justify-content-center">
+                        <i class="bi bi-pencil-square me-2"></i> Compose
+                    </button> -->
+
+                    <ul class="nav nav-pills flex-column mb-auto gap-1">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link active rounded-3 nav-menu-link" data-target="overview-section">
+                                <i class="bi bi-grid-1x2 me-2"></i> Overview
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#" class="nav-link text-white rounded-3 nav-menu-link"
+                                data-target="emails-section">
+                                <i class="bi bi-at me-2"></i> Emails
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#" class="nav-link text-white rounded-3 nav-menu-link"
+                                data-target="directory-section">
+                                <i class="bi bi-person-lines-fill me-2"></i> Directory
+                            </a>
+                        </li>
+                        <li>
+                            <a href="#" class="nav-link text-white rounded-3 nav-menu-link"
+                                data-target="contact-book-section">
+                                <i class="bi bi-book me-2"></i> Contact Book
+                            </a>
+                        </li>
+
+                        <li>
+                            <a href="#" class="nav-link text-white rounded-3 nav-menu-link"
+                                data-target="settings-section">
+                                <i class="bi bi-gear me-2"></i> Settings
+                            </a>
+                        </li>
+                    </ul>
+
+                    <hr>
+                    <div class="dropdown">
+                        <a href="#"
+                            class="d-flex align-items-center text-white text-decoration-none dropdown-toggle p-2 rounded-3 user-dropdown"
+                            id="dropdownUser" data-bs-toggle="dropdown" aria-expanded="false">
+                            <img src="https://ui-avatars.com/api/?name=Admin&background=0D8ABC&color=fff" alt=""
+                                width="32" height="32" class="rounded-circle me-2">
+                            <strong id="sidebar-user-name">Admin User</strong>
+                        </a>
+                        <ul class="dropdown-menu dropdown-menu-dark text-small shadow" aria-labelledby="dropdownUser">
+                            <li><a class="dropdown-item" href="#" id="logout-btn">Sign out</a></li>
+                        </ul>
+                    </div>
+                </aside>
+
+                <!-- Main Content -->
+                <main class="flex-grow-1 d-flex flex-column bg-app overflow-auto position-relative">
+
+                    <!-- Top Header -->
+                    <header
+                        class="p-3 bg-app-header border-bottom d-flex justify-content-between align-items-center sticky-top z-3 backdrop-blur">
+                        <div class="input-group search-bar-wrapper" style="max-width: 100%;">
+                            <span class="input-group-text bg-transparent border-end-0"><i
+                                    class="bi bi-search text-muted"></i></span>
+                            <input type="text" id="globalSearchInput" class="form-control bg-transparent border-start-0"
+                                placeholder="Search emails, contacts, or subjects..." aria-label="Search">
+                        </div>
+                        <div class="d-flex align-items-center gap-3">
+                            <button id="header-darkmode-toggle" class="btn btn-icon position-relative text-dark fs-5">
+                                <i class="bi bi-circle-half"></i>
+                            </button>
+                        </div>
+                    </header>
+
+                    <div class="p-4 flex-grow-1">
+
+                        <!-- Overview Section -->
+                        <div id="overview-section" class="app-section">
+                            <div class="d-flex justify-content-between align-items-end mb-4">
+                                <div>
+                                    <h2 class="fw-bold mb-1" id="greeting-text">Hello, Admin</h2>
+                                    <p class="text-muted mb-0">Here's what's happening with your mail today.</p>
+                                </div>
+                                <!-- <div>
+                                    <button class="btn btn-outline-secondary bg-panel shadow-sm me-2"><i
+                                            class="bi bi-calendar3 me-2"></i> Last 7 Days</button>
+                                    <button class="btn btn-outline-secondary bg-panel shadow-sm"><i
+                                             class="bi bi-download me-2"></i> Export</button> 
+                                </div> -->
+                            </div>
+
+                            <div class="row g-4 mb-4">
+                                <div class="col-md-4">
+                                    <div class="card stat-card h-100 border-0 shadow-sm rounded-4 bg-panel">
+                                        <div class="card-body">
+                                            <div class="d-flex justify-content-between">
+                                                <div class="icon-box bg-primary-subtle text-primary rounded-3 p-2 mb-3">
+                                                    <i class="bi bi-chat-square-text-fill fs-5"></i>
+                                                </div>
+                                                <span
+                                                    class="badge bg-success-subtle text-success rounded-pill align-self-start py-2 px-3"><i
+                                                        class="bi bi-graph-up-arrow me-1"></i> 12.5%</span>
+                                            </div>
+                                            <p class="text-muted mb-1 fs-6">Total Threads</p>
+                                            <h3 class="fw-bold mb-0" id="stat-threads">--</h3>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="card stat-card h-100 border-0 shadow-sm rounded-4 bg-panel">
+                                        <div class="card-body">
+                                            <div class="d-flex justify-content-between">
+                                                <div class="icon-box bg-dark-subtle text-dark rounded-3 p-2 mb-3">
+                                                    <i class="bi bi-envelope-fill fs-5"></i>
+                                                </div>
+                                                <span
+                                                    class="badge bg-success-subtle text-success rounded-pill align-self-start py-2 px-3"><i
+                                                        class="bi bi-graph-up-arrow me-1"></i> 8.2%</span>
+                                            </div>
+                                            <p class="text-muted mb-1 fs-6">Total Emails</p>
+                                            <h3 class="fw-bold mb-0" id="stat-emails">--</h3>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="card h-100 border-0 shadow-sm rounded-4 bg-panel">
+                                        <div class="card-body">
+                                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                                <h5 class="fw-bold mb-0">Recent Activity</h5>
+                                                <a href="#" class="text-decoration-none small"
+                                                    onclick="app.switchView('emails-section')">View All</a>
+                                            </div>
+                                            <div id="recent-activity-list"
+                                                class="d-flex flex-column gap-3 overflow-auto"
+                                                style="max-height: 250px;">
+                                                <div class="text-center text-muted py-3">Loading...</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Emails Section -->
+                        <div id="emails-section" class="app-section d-none">
+                            <div class="mb-4 d-flex justify-content-between align-items-center">
+                                <div>
+                                    <h2 class="fw-bold mb-1">Unique Emails Directory</h2>
+                                    <p class="text-muted mb-0">Manage and analyze all unique email contacts across your
+                                        datasets.</p>
+                                </div>
+                                <button class="btn btn-primary rounded-pill px-4"
+                                    onclick="app.loadSection('emails-section')">
+                                    <i class="bi bi-arrow-clockwise me-2"></i>Update
+                                </button>
+                            </div>
+
+                            <div class="card border-0 shadow-sm rounded-4 bg-panel mb-4">
+                                <div class="card-body p-4">
+                                    <div class="row g-3">
+                                        <div class="col-md-4">
+                                            <label class="form-label text-muted small fw-semibold">Search
+                                                Contacts</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-transparent border-end-0"><i
+                                                        class="bi bi-envelope text-muted"></i></span>
+                                                <input type="text" id="filterEmail" class="form-control border-start-0"
+                                                    placeholder="Email or name...">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label text-muted small fw-semibold">Filter by
+                                                Date</label>
+                                            <div class="input-group">
+                                                <input type="date" id="filterDateInput" class="form-control">
+                                                <button class="btn btn-primary fw-semibold"
+                                                    onclick="ui.filterByDate()">Apply</button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label text-muted small fw-semibold">Sort By
+                                                Threads</label>
+                                            <select id="sortEmailsSelect" class="form-select" onchange="ui.sortTable()">
+                                                <option value="threads_desc">Highest Threads</option>
+                                                <option value="threads_asc">Lowest Threads</option>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label text-muted small fw-semibold">Database
+                                                Search</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-transparent border-end-0"><i
+                                                        class="bi bi-database text-muted"></i></span>
+                                                <input type="text" id="searchIdInput"
+                                                    class="form-control border-start-0"
+                                                    placeholder="Exact ID (e.g. 1915e8...)">
+                                                <button class="btn btn-primary fw-semibold"
+                                                    onclick="ui.searchById()">Find</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="card border-0 shadow-sm rounded-4 bg-panel overflow-hidden">
+                                <div
+                                    class="card-header bg-transparent border-bottom d-flex justify-content-between align-items-center py-3">
+                                    <h5 class="mb-0 fw-bold">Showing <span id="email-count">0</span> unique emails</h5>
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle mb-0 custom-table">
+                                        <thead class="bg-light-subtle text-muted">
+                                            <tr>
+                                                <th scope="col" class="ps-4">Email Address</th>
+                                                <th scope="col" class="text-center">Thread Count</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="emails-table-body">
+                                            <!-- Rows populated by JS -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Directory Section -->
+                        <div id="directory-section" class="app-section d-none">
+                            <div class="d-flex justify-content-between align-items-center mb-4">
+                                <h2 class="fw-bold m-0">Directory</h2>
+                                <div class="d-flex gap-3 align-items-center">
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-dark border-secondary text-muted"><i class="bi bi-search"></i></span>
+                                        <input type="text" id="dirSearchInput" class="form-control bg-dark border-secondary text-white" placeholder="Search subjects...">
+                                    </div>
+                                    <select class="form-select bg-dark border-secondary text-white" id="dirSortSelect" style="min-width: 180px;">
+                                        <option value="date-desc">Newest First</option>
+                                        <option value="date-asc">Oldest First</option>
+                                        <option value="contact-desc">Most Contacts</option>
+                                        <option value="contact-asc">Least Contacts</option>
+                                    </select>
+                                    <button class="btn btn-outline-success text-nowrap" onclick="ui.exportDirectory('xlsx')">
+                                        <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                                    </button>
+                                    <button class="btn btn-outline-info text-nowrap" onclick="ui.exportDirectory('csv')">
+                                        <i class="bi bi-filetype-csv me-1"></i> CSV
+                                    </button>
+                                    <div class="btn-group d-none" role="group">
+                                        <input type="radio" class="btn-check" name="dirViewMode" id="viewByMail" value="mail" checked>
+                                        <label class="btn btn-outline-primary" for="viewByMail">By Email</label>
+                                        <input type="radio" class="btn-check" name="dirViewMode" id="viewByContact" value="contact">
+                                        <label class="btn btn-outline-primary" for="viewByContact">By Contact</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-column gap-3" id="directory-contacts-container">
+                                <div class="text-center p-5"><div class="spinner-border text-primary" role="status"></div></div>
+                            </div>
+                        </div>
+
+                        <!-- Contact Book Section -->
+                        <div id="contact-book-section" class="app-section d-none">
+                            <div class="d-flex justify-content-between align-items-center mb-4">
+                                <div>
+                                    <h2 class="fw-bold mb-1">Contact Book</h2>
+                                    <p class="text-muted mb-0">Aggregated contact interactions.</p>
+                                </div>
+                                <button class="btn btn-primary rounded-pill px-4"
+                                    onclick="ui.loadContactBook()">
+                                    <i class="bi bi-arrow-clockwise me-2"></i>Update
+                                </button>
+                            </div>
+
+                            <div class="card border-0 shadow-sm rounded-4 bg-panel overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom d-flex flex-column flex-md-row justify-content-between align-items-md-center py-3 gap-2">
+                                    <h5 class="mb-0 fw-bold" id="contact-book-owner-email">Owner Email</h5>
+                                    <div class="d-flex gap-2">
+                                        <input type="text" id="contact-book-filter-from" class="form-control form-control-sm border-secondary bg-dark text-white" placeholder="Filter by From..." oninput="ui.filterContactBook()">
+                                        <input type="text" id="contact-book-filter-to" class="form-control form-control-sm border-secondary bg-dark text-white" placeholder="Filter by To..." oninput="ui.filterContactBook()">
+                                    </div>
+                                </div>
+                                <div id="contact-book-list-container" class="p-0">
+                                    <!-- Populated by JS -->
+                                </div>
+                                <div id="contact-book-pagination" class="card-footer bg-transparent border-top p-3 d-flex justify-content-between align-items-center">
+                                    <!-- Pagination populated by JS -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Settings Section -->
+                        <div id="settings-section" class="app-section d-none">
+                            <h2 class="fw-bold mb-4">Settings</h2>
+                            <div class="row g-4">
+                                <div class="col-md-6">
+                                    <div class="card border-0 shadow-sm rounded-4 bg-panel">
+                                        <div class="card-body p-4">
+                                            <h5 class="fw-bold mb-3">Security</h5>
+                                            <form id="password-form">
+                                                <div class="mb-3">
+                                                    <label class="form-label">Current Password</label>
+                                                    <input type="password" class="form-control">
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">New Password</label>
+                                                    <input type="password" class="form-control">
+                                                </div>
+                                                <button class="btn btn-primary rounded-3">Update Password</button>
+                                            </form>
+                                            <hr class="my-4">
+                                            <h6 class="fw-bold mb-2">Two-Step Verification</h6>
+                                            <p class="text-muted small">Add an extra layer of security to your account.
+                                            </p>
+                                            <button class="btn btn-outline-primary rounded-3">Enable 2FA</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="card border-0 shadow-sm rounded-4 bg-panel">
+                                        <div class="card-body p-4">
+                                            <h5 class="fw-bold mb-3">Preferences</h5>
+                                            <div class="form-check form-switch mb-3">
+                                                <input class="form-check-input" type="checkbox" id="darkModeSwitch">
+                                                <label class="form-check-label" for="darkModeSwitch">Dark Mode
+                                                    Appearance</label>
+                                            </div>
+                                            <div class="form-check form-switch">
+                                                <input class="form-check-input" type="checkbox" id="notifSwitch"
+                                                    checked>
+                                                <label class="form-check-label" for="notifSwitch">Email
+                                                    Notifications</label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Thread Section (Dynamically populated) -->
+                        <div id="thread-section" class="app-section d-none">
+                            <div class="mb-4 d-flex align-items-center gap-3">
+                                <button class="btn btn-light rounded-circle shadow-sm"
+                                    onclick="app.loadSection('emails-section')"><i
+                                        class="bi bi-arrow-left"></i></button>
+                                <div>
+                                    <h3 class="fw-bold mb-0" id="thread-subject-title">Subject Loading...</h3>
+                                    <p class="text-muted mb-0" id="thread-contact-info">Conversation with...</p>
+                                </div>
+                            </div>
+
+                            <div class="card border-0 shadow-sm rounded-4 bg-panel">
+                                <div class="card-body p-4" id="thread-messages-container">
+                                    <div class="text-center text-muted py-5">
+                                        <div class="spinner-border text-primary spinner-border-sm" role="status"></div>
+                                        <div class="mt-2">Loading conversation...</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Search Results Section -->
+                        <div id="search-results-section" class="app-section d-none">
+                            <div class="mb-4 d-flex align-items-center gap-3">
+                                <button class="btn btn-light rounded-circle shadow-sm"
+                                    onclick="app.loadSection('overview-section')"><i
+                                        class="bi bi-arrow-left"></i></button>
+                                <div>
+                                    <h3 class="fw-bold mb-0">Search Results</h3>
+                                    <p class="text-muted mb-0" id="search-results-query">Showing results for: ...</p>
+                                </div>
+                            </div>
+
+                            <div class="card border-0 shadow-sm rounded-4 bg-panel">
+                                <div class="card-body p-0">
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0" id="search-results-table">
+                                            <thead class="bg-light">
+                                                <tr>
+                                                    <th
+                                                        class="ps-4 py-3 border-0 rounded-start-3 text-muted fw-semibold">
+                                                        SENDER</th>
+                                                    <th class="py-3 border-0 text-muted fw-semibold">SUBJECT</th>
+                                                    <th class="py-3 border-0 text-muted fw-semibold">DATE</th>
+                                                    <th
+                                                        class="py-3 border-0 text-muted fw-semibold rounded-end-3 text-end pe-4">
+                                                        ACTION</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <!-- Populated via JS -->
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <div id="search-results-loading" class="text-center text-muted py-5 d-none">
+                                        <div class="spinner-border text-primary spinner-border-sm" role="status"></div>
+                                        <div class="mt-2">Searching database...</div>
+                                    </div>
+                                    <div id="search-results-empty" class="text-center text-muted py-5 d-none">
+                                        <i class="bi bi-search fs-1 mb-3 d-block text-secondary"></i>
+                                        No results found. Try adjusting your keywords.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </main>
+            </div>
         </div>
     </div>
 
-    <script src="script.js"></script>
+    <!-- Threads Offcanvas -->
+    <div class="offcanvas offcanvas-end shadow" tabindex="-1" id="threadsOffcanvas"
+        aria-labelledby="threadsOffcanvasLabel" style="width: 500px;">
+        <div class="offcanvas-header border-bottom bg-app-header">
+            <h5 class="offcanvas-title fw-bold" id="threadsOffcanvasLabel">Email Details</h5>
+            <button type="button" class="btn-close text-reset" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body bg-app p-0">
+            <div class="p-4 border-bottom bg-panel">
+                <div class="d-flex align-items-center mb-2">
+                    <div class="avatar-circle bg-primary text-white me-3 fs-5" id="detail-avatar">M</div>
+                    <div>
+                        <h5 class="mb-0 fw-bold" id="detail-email">m.rodriguez@techflow.io</h5>
+                        <small class="text-muted" id="detail-id">ID: USR-1094-X</small>
+                    </div>
+                </div>
+            </div>
+            <div class="p-4 pb-0">
+                <div class="input-group">
+                    <span class="input-group-text bg-transparent border-end-0"><i
+                            class="bi bi-search text-muted"></i></span>
+                    <input type="text" id="offcanvasSearchInput" class="form-control border-start-0"
+                        placeholder="Search conversations...">
+                </div>
+            </div>
+            <div class="p-4">
+                <h6 class="fw-bold mb-3 text-muted">Subject Threads</h6>
+                <div class="accordion custom-accordion" id="threadsAccordion">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container position-fixed bottom-0 end-0 p-3" id="toastContainer" style="z-index: 1100">
+        <!-- Toasts will be injected here by JS -->
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="assets/js/api.js?v=7"></script>
+    <script src="assets/js/auth.js?v=7"></script>
+    <script src="assets/js/ui.js?v=18"></script>
+    <script src="assets/js/app.js?v=7"></script>
 </body>
+
 </html>

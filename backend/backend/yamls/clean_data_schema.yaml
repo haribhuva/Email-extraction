@@ -1,0 +1,12 @@
+columns:
+  - type : string
+  - date : string
+  - time : string
+  - name : string
+  - company_name : string
+  - from_header : string
+  - to_header : string
+  - subject : string
+  - mail_body : string
+  - contact : string
+  - monitored_email : string

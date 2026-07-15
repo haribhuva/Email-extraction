@@ -6,3 +6,4 @@ columns:
   - subject : string
   - body : string
   - type : string
+  - monitored_email : string

@@ -1,0 +1,11 @@
+columns:
+  - message_id : string
+  - subject : string
+  - from_header : string
+  - to_header : string
+  - body : string
+  - date : datetime
+  - involved_contacts : array
+  - folder_type : string
+  - monitored_email : string
+  - contact_number : string
